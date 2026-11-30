@@ -4,26 +4,30 @@ import { createOneRole } from 'test/integration/metadata/suites/role/utils/creat
 import { deleteOneRole } from 'test/integration/metadata/suites/role/utils/delete-one-role.util';
 import { findOneRoleByLabel } from 'test/integration/metadata/suites/role/utils/find-one-role-by-label.util';
 import { upsertRowLevelPermissionRules } from 'test/integration/metadata/suites/row-level-permission-predicate/utils/upsert-row-level-permission-rules.util';
-import { updateFeatureFlag } from 'test/integration/metadata/suites/utils/update-feature-flag.util';
+import {
+  grantRoleWideAccessToChannelObjects,
+  revokeRoleWideAccessToChannelObjects,
+} from 'test/integration/utils/role-wide-access-to-channel-objects.util';
 import { jestExpectToBeDefined } from 'test/utils/jest-expect-to-be-defined.util.test';
 import {
   eachTestingContextFilter,
   type EachTestingContext,
 } from 'twenty-shared/testing';
 import {
-  FeatureFlagKey,
   RowLevelPermissionPredicateGroupLogicalOperator,
   RowLevelPermissionPredicateOperand,
 } from 'twenty-shared/types';
 import { v4 } from 'uuid';
 
 import { type UpsertRowLevelPermissionRulesInput } from 'src/engine/metadata-modules/row-level-permission-predicate/dtos/inputs/upsert-row-level-permission-rules.input';
+import { WORKSPACE_CUSTOM_APPLICATION_ROLE_LABEL } from 'src/engine/core-modules/application/constants/workspace-custom-application-role.constant';
 
 type TestSetup = {
   createdRoleId: string;
-  adminRoleId: string;
+  nonEditableRoleId: string;
   companyObjectMetadataId: string;
   companyNameFieldMetadataId: string;
+  companyPeopleFieldMetadataId: string;
   personCompanyFieldMetadataId: string;
   workspaceMemberCalendarStartDayFieldMetadataId: string;
   workspaceMemberBlocklistFieldMetadataId: string;
@@ -228,6 +232,27 @@ const failingRowLevelPermissionPredicateUpsertTestCases: EachTestingContext<Test
       },
     },
     {
+      title:
+        'when a one to many relation is compared with an operand other than emptiness',
+      context: {
+        input: (testSetup) => ({
+          roleId: testSetup.createdRoleId,
+          objectMetadataId: testSetup.companyObjectMetadataId,
+          rules: [
+            {
+              predicates: [
+                {
+                  fieldMetadataId: testSetup.companyPeopleFieldMetadataId,
+                  operand: RowLevelPermissionPredicateOperand.IS,
+                  value: ['20202020-0000-4000-8000-000000000000'],
+                },
+              ],
+            },
+          ],
+        }),
+      },
+    },
+    {
       title: 'when the relation hop does not exist',
       context: {
         input: (testSetup) => ({
@@ -252,7 +277,7 @@ const failingRowLevelPermissionPredicateUpsertTestCases: EachTestingContext<Test
       title: 'when adding a predicate to a non-editable role',
       context: {
         input: (testSetup) => ({
-          roleId: testSetup.adminRoleId,
+          roleId: testSetup.nonEditableRoleId,
           objectMetadataId: testSetup.companyObjectMetadataId,
           rules: [
             {
@@ -272,7 +297,7 @@ const failingRowLevelPermissionPredicateUpsertTestCases: EachTestingContext<Test
       title: 'when adding a predicate group to a non-editable role',
       context: {
         input: (testSetup) => ({
-          roleId: testSetup.adminRoleId,
+          roleId: testSetup.nonEditableRoleId,
           objectMetadataId: testSetup.companyObjectMetadataId,
           rules: [
             {
@@ -291,15 +316,17 @@ const failingRowLevelPermissionPredicateUpsertTestCases: EachTestingContext<Test
 
 describe('Row Level Permission Predicate upsert should fail', () => {
   let createdRoleId: string;
-  let adminRoleId: string;
+  let nonEditableRoleId: string;
   let companyObjectMetadataId: string;
   let companyNameFieldMetadataId: string;
+  let companyPeopleFieldMetadataId: string;
   let personObjectMetadataId: string;
   let personCompanyFieldMetadataId: string;
   let workspaceMemberCalendarStartDayFieldMetadataId: string;
   let workspaceMemberBlocklistFieldMetadataId: string;
 
   beforeAll(async () => {
+    await grantRoleWideAccessToChannelObjects();
     const { objects } = await findManyObjectMetadata({
       expectToFail: false,
       input: {
@@ -332,6 +359,13 @@ describe('Row Level Permission Predicate upsert should fail', () => {
 
     jestExpectToBeDefined(nameField);
     companyNameFieldMetadataId = nameField.id;
+
+    const peopleField = companyObjectMetadata.fieldsList.find(
+      (field: { name: string }) => field.name === 'people',
+    );
+
+    jestExpectToBeDefined(peopleField);
+    companyPeopleFieldMetadataId = peopleField.id;
 
     const personObjectMetadata = objects.find(
       (object: { nameSingular: string }) => object.nameSingular === 'person',
@@ -393,22 +427,14 @@ describe('Row Level Permission Predicate upsert should fail', () => {
     createdRoleId = roleData?.createOneRole?.id;
     jestExpectToBeDefined(createdRoleId);
 
-    adminRoleId = (await findOneRoleByLabel({ label: 'Admin' })).id;
-
-    await updateFeatureFlag({
-      featureFlag: FeatureFlagKey.IS_ROW_LEVEL_PERMISSION_RELATION_HOP_ENABLED,
-      value: true,
-      expectToFail: false,
-    });
+    nonEditableRoleId = (
+      await findOneRoleByLabel({
+        label: WORKSPACE_CUSTOM_APPLICATION_ROLE_LABEL,
+      })
+    ).id;
   });
 
   afterAll(async () => {
-    await updateFeatureFlag({
-      featureFlag: FeatureFlagKey.IS_ROW_LEVEL_PERMISSION_RELATION_HOP_ENABLED,
-      value: false,
-      expectToFail: false,
-    });
-
     if (createdRoleId) {
       await deleteOneRole({
         expectToFail: false,
@@ -432,6 +458,7 @@ describe('Row Level Permission Predicate upsert should fail', () => {
 
     expect(adminRole.rowLevelPermissionPredicates).toEqual([]);
     expect(adminRole.rowLevelPermissionPredicateGroups).toEqual([]);
+    await revokeRoleWideAccessToChannelObjects();
   });
 
   it.each(
@@ -441,9 +468,10 @@ describe('Row Level Permission Predicate upsert should fail', () => {
       expectToFail: true,
       input: context.input({
         createdRoleId,
-        adminRoleId,
+        nonEditableRoleId,
         companyObjectMetadataId,
         companyNameFieldMetadataId,
+        companyPeopleFieldMetadataId,
         personCompanyFieldMetadataId,
         workspaceMemberCalendarStartDayFieldMetadataId,
         workspaceMemberBlocklistFieldMetadataId,
@@ -453,46 +481,5 @@ describe('Row Level Permission Predicate upsert should fail', () => {
     expectOneNotInternalServerErrorSnapshot({
       errors,
     });
-  });
-
-  it('when relation hops are not enabled for the workspace', async () => {
-    await updateFeatureFlag({
-      featureFlag: FeatureFlagKey.IS_ROW_LEVEL_PERMISSION_RELATION_HOP_ENABLED,
-      value: false,
-      expectToFail: false,
-    });
-
-    try {
-      const { errors } = await upsertRowLevelPermissionRules({
-        expectToFail: true,
-        input: {
-          roleId: createdRoleId,
-          objectMetadataId: personObjectMetadataId,
-          rules: [
-            {
-              predicates: [
-                {
-                  relationFieldMetadataId: personCompanyFieldMetadataId,
-                  fieldMetadataId: companyNameFieldMetadataId,
-                  operand: RowLevelPermissionPredicateOperand.CONTAINS,
-                  value: 'Apple',
-                },
-              ],
-            },
-          ],
-        },
-      });
-
-      expectOneNotInternalServerErrorSnapshot({
-        errors,
-      });
-    } finally {
-      await updateFeatureFlag({
-        featureFlag:
-          FeatureFlagKey.IS_ROW_LEVEL_PERMISSION_RELATION_HOP_ENABLED,
-        value: true,
-        expectToFail: false,
-      });
-    }
   });
 });

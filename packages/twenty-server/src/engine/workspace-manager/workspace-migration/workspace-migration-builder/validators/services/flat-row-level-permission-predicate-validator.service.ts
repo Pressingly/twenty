@@ -6,7 +6,6 @@ import { msg, t } from '@lingui/core/macro';
 import { isNonEmptyString } from '@sniptt/guards';
 import { ALL_METADATA_NAME, STANDARD_OBJECTS } from 'twenty-shared/metadata';
 import {
-  FeatureFlagKey,
   FieldMetadataType,
   RowLevelPermissionPredicateOperand,
 } from 'twenty-shared/types';
@@ -17,6 +16,7 @@ import {
   getFilterValueValidationIssue,
   isDefined,
   isMorphRelationHead,
+  isNonEmptyArray,
   isRecordFilterOperandExpectingValue,
   isRecordFilterValueValid,
   isWorkspaceMemberFieldCompatibleWithRlsPredicate,
@@ -38,14 +38,20 @@ import { type UniversalFlatRowLevelPermissionPredicate } from 'src/engine/worksp
 import { getEmptyFlatEntityValidationError } from 'src/engine/workspace-manager/workspace-migration/workspace-migration-builder/builders/utils/get-flat-entity-validation-error.util';
 import { FlatEntityUpdateValidationArgs } from 'src/engine/workspace-manager/workspace-migration/workspace-migration-builder/types/universal-flat-entity-update-validation-args.type';
 import { UniversalFlatEntityValidationArgs } from 'src/engine/workspace-manager/workspace-migration/workspace-migration-builder/types/universal-flat-entity-validation-args.type';
+import { getMarketplaceApplicationRoleRestrictionErrors } from 'src/engine/workspace-manager/workspace-migration/workspace-migration-builder/validators/utils/get-marketplace-application-role-restriction-errors.util';
 import { getRoleNotEditableErrors } from 'src/engine/workspace-manager/workspace-migration/workspace-migration-builder/validators/utils/get-role-not-editable-errors.util';
+
+const WORKSPACE_MEMBER_RELATION_FILTER_FIELD_TYPES: FieldMetadataType[] = [
+  FieldMetadataType.SELECT,
+  FieldMetadataType.TEXT,
+  FieldMetadataType.BOOLEAN,
+];
 
 @Injectable()
 export class FlatRowLevelPermissionPredicateValidatorService {
   validateFlatRowLevelPermissionPredicateCreation({
     flatEntityToValidate: flatPredicateToValidate,
     optimisticFlatEntityMapsAndRelatedFlatEntityMaps,
-    additionalCacheDataMaps,
     buildOptions,
   }: UniversalFlatEntityValidationArgs<
     typeof ALL_METADATA_NAME.rowLevelPermissionPredicate
@@ -65,6 +71,10 @@ export class FlatRowLevelPermissionPredicateValidatorService {
       metadataName: 'rowLevelPermissionPredicate',
       type: 'create',
     });
+
+    validationResult.errors.push(
+      ...getMarketplaceApplicationRoleRestrictionErrors({ buildOptions }),
+    );
 
     const existingPredicate = findFlatEntityByUniversalIdentifier({
       universalIdentifier: flatPredicateToValidate.universalIdentifier,
@@ -102,10 +112,6 @@ export class FlatRowLevelPermissionPredicateValidatorService {
           relationFieldMetadataUniversalIdentifier:
             flatPredicateToValidate.relationFieldMetadataUniversalIdentifier,
           flatFieldMetadataMaps,
-          isRelationHopEnabled:
-            additionalCacheDataMaps.featureFlagsMap[
-              FeatureFlagKey.IS_ROW_LEVEL_PERMISSION_RELATION_HOP_ENABLED
-            ],
         }),
       );
 
@@ -117,6 +123,17 @@ export class FlatRowLevelPermissionPredicateValidatorService {
 
       if (isDefined(unsupportedOperandError)) {
         validationResult.errors.push(unsupportedOperandError);
+      }
+
+      const oneToManyRelationError = this.getOneToManyRelationError({
+        fieldMetadata,
+        operand: flatPredicateToValidate.operand,
+        relationFieldMetadataUniversalIdentifier:
+          flatPredicateToValidate.relationFieldMetadataUniversalIdentifier,
+      });
+
+      if (isDefined(oneToManyRelationError)) {
+        validationResult.errors.push(oneToManyRelationError);
       }
 
       const invalidValueError = this.getInvalidValueError({
@@ -136,10 +153,6 @@ export class FlatRowLevelPermissionPredicateValidatorService {
         {
           predicate: flatPredicateToValidate,
           flatFieldMetadataMaps,
-          isRelationHopEnabled:
-            additionalCacheDataMaps.featureFlagsMap[
-              FeatureFlagKey.IS_ROW_LEVEL_PERMISSION_RELATION_HOP_ENABLED
-            ],
         },
       );
       const workspaceMemberFieldError =
@@ -221,7 +234,12 @@ export class FlatRowLevelPermissionPredicateValidatorService {
       });
     } else {
       validationResult.errors.push(
-        ...getRoleNotEditableErrors({ flatRole: role, buildOptions }),
+        ...getRoleNotEditableErrors({
+          flatRole: role,
+          buildOptions,
+          // TODO(@charlesBochet): temporary Admin record permissions exception, remove once the workspace owns Admin's record permissions
+          isRecordPermissionsChange: true,
+        }),
       );
     }
 
@@ -264,7 +282,6 @@ export class FlatRowLevelPermissionPredicateValidatorService {
     universalIdentifier,
     flatEntityUpdate,
     optimisticFlatEntityMapsAndRelatedFlatEntityMaps,
-    additionalCacheDataMaps,
     buildOptions,
   }: FlatEntityUpdateValidationArgs<
     typeof ALL_METADATA_NAME.rowLevelPermissionPredicate
@@ -289,6 +306,10 @@ export class FlatRowLevelPermissionPredicateValidatorService {
       metadataName: 'rowLevelPermissionPredicate',
       type: 'update',
     });
+
+    validationResult.errors.push(
+      ...getMarketplaceApplicationRoleRestrictionErrors({ buildOptions }),
+    );
 
     if (!isDefined(existingPredicate)) {
       validationResult.errors.push({
@@ -352,10 +373,6 @@ export class FlatRowLevelPermissionPredicateValidatorService {
           relationFieldMetadataUniversalIdentifier:
             updatedPredicate.relationFieldMetadataUniversalIdentifier,
           flatFieldMetadataMaps,
-          isRelationHopEnabled:
-            additionalCacheDataMaps.featureFlagsMap[
-              FeatureFlagKey.IS_ROW_LEVEL_PERMISSION_RELATION_HOP_ENABLED
-            ],
         }),
       );
     }
@@ -373,7 +390,10 @@ export class FlatRowLevelPermissionPredicateValidatorService {
       'subFieldName' in flatEntityUpdate ||
       'workspaceMemberFieldMetadataUniversalIdentifier' in flatEntityUpdate ||
       'workspaceMemberRelationFieldMetadataUniversalIdentifier' in
-        flatEntityUpdate
+        flatEntityUpdate ||
+      'workspaceMemberRelationFilterFieldMetadataUniversalIdentifier' in
+        flatEntityUpdate ||
+      'workspaceMemberRelationFilterValues' in flatEntityUpdate
     ) {
       const unsupportedOperandError = this.getUnsupportedOperandError({
         fieldType: fieldMetadata.type,
@@ -383,6 +403,17 @@ export class FlatRowLevelPermissionPredicateValidatorService {
 
       if (isDefined(unsupportedOperandError)) {
         validationResult.errors.push(unsupportedOperandError);
+      }
+
+      const oneToManyRelationError = this.getOneToManyRelationError({
+        fieldMetadata,
+        operand: updatedPredicate.operand,
+        relationFieldMetadataUniversalIdentifier:
+          updatedPredicate.relationFieldMetadataUniversalIdentifier,
+      });
+
+      if (isDefined(oneToManyRelationError)) {
+        validationResult.errors.push(oneToManyRelationError);
       }
 
       const invalidValueError = this.getInvalidValueError({
@@ -402,10 +433,6 @@ export class FlatRowLevelPermissionPredicateValidatorService {
         this.getWorkspaceMemberRelationError({
           predicate: updatedPredicate,
           flatFieldMetadataMaps,
-          isRelationHopEnabled:
-            additionalCacheDataMaps.featureFlagsMap[
-              FeatureFlagKey.IS_ROW_LEVEL_PERMISSION_RELATION_HOP_ENABLED
-            ],
         }) ??
         this.getWorkspaceMemberFieldError({
           fieldMetadata,
@@ -484,7 +511,12 @@ export class FlatRowLevelPermissionPredicateValidatorService {
       });
     } else {
       validationResult.errors.push(
-        ...getRoleNotEditableErrors({ flatRole: role, buildOptions }),
+        ...getRoleNotEditableErrors({
+          flatRole: role,
+          buildOptions,
+          // TODO(@charlesBochet): temporary Admin record permissions exception, remove once the workspace owns Admin's record permissions
+          isRecordPermissionsChange: true,
+        }),
       );
     }
 
@@ -533,7 +565,6 @@ export class FlatRowLevelPermissionPredicateValidatorService {
     objectMetadataUniversalIdentifier,
     relationFieldMetadataUniversalIdentifier,
     flatFieldMetadataMaps,
-    isRelationHopEnabled,
   }: {
     fieldMetadata: UniversalFlatFieldMetadata;
     objectMetadataUniversalIdentifier: string;
@@ -541,23 +572,12 @@ export class FlatRowLevelPermissionPredicateValidatorService {
     flatFieldMetadataMaps:
       | UniversalFlatEntityMaps<UniversalFlatFieldMetadata>
       | undefined;
-    isRelationHopEnabled: boolean;
   }): FlatEntityValidationError[] {
     if (
       !isDefined(relationFieldMetadataUniversalIdentifier) ||
       !isDefined(flatFieldMetadataMaps)
     ) {
       return [];
-    }
-
-    if (!isRelationHopEnabled) {
-      return [
-        {
-          code: RowLevelPermissionPredicateExceptionCode.ROW_LEVEL_PERMISSION_FEATURE_DISABLED,
-          message: t`Predicates reaching a field through a relation are not enabled for this workspace`,
-          userFriendlyMessage: msg`Rules through a relation are not enabled for this workspace`,
-        },
-      ];
     }
 
     const relationFieldMetadata = findFlatEntityByUniversalIdentifier({
@@ -697,33 +717,40 @@ export class FlatRowLevelPermissionPredicateValidatorService {
   private getWorkspaceMemberRelationError({
     predicate,
     flatFieldMetadataMaps,
-    isRelationHopEnabled,
   }: {
     predicate: Pick<
       UniversalFlatRowLevelPermissionPredicate,
       | 'workspaceMemberFieldMetadataUniversalIdentifier'
       | 'workspaceMemberRelationFieldMetadataUniversalIdentifier'
+      | 'workspaceMemberRelationFilterFieldMetadataUniversalIdentifier'
+      | 'workspaceMemberRelationFilterValues'
     >;
     flatFieldMetadataMaps:
       | UniversalFlatEntityMaps<UniversalFlatFieldMetadata>
       | undefined;
-    isRelationHopEnabled: boolean | undefined;
-  }) {
+  }): FlatEntityValidationError | undefined {
     const {
       workspaceMemberFieldMetadataUniversalIdentifier,
       workspaceMemberRelationFieldMetadataUniversalIdentifier,
+      workspaceMemberRelationFilterFieldMetadataUniversalIdentifier,
+      workspaceMemberRelationFilterValues,
     } = predicate;
 
     if (!isDefined(workspaceMemberRelationFieldMetadataUniversalIdentifier)) {
-      return undefined;
-    }
+      if (
+        isDefined(
+          workspaceMemberRelationFilterFieldMetadataUniversalIdentifier,
+        ) ||
+        isDefined(workspaceMemberRelationFilterValues)
+      ) {
+        return {
+          code: RowLevelPermissionPredicateExceptionCode.INVALID_ROW_LEVEL_PERMISSION_PREDICATE_DATA,
+          message: t`A workspace member relation filter needs a workspace member relation`,
+          userFriendlyMessage: msg`Choose the relation of the workspace member to filter`,
+        };
+      }
 
-    if (!isRelationHopEnabled) {
-      return {
-        code: RowLevelPermissionPredicateExceptionCode.ROW_LEVEL_PERMISSION_FEATURE_DISABLED,
-        message: t`Predicates reading the current member through a relation are not enabled for this workspace`,
-        userFriendlyMessage: msg`Rules through a relation are not enabled for this workspace`,
-      };
+      return undefined;
     }
 
     const workspaceMemberRelationFieldMetadata =
@@ -770,6 +797,86 @@ export class FlatRowLevelPermissionPredicateValidatorService {
         code: RowLevelPermissionPredicateExceptionCode.INVALID_ROW_LEVEL_PERMISSION_PREDICATE_DATA,
         message: t`A workspace member relation needs the field to read on its related records`,
         userFriendlyMessage: msg`Choose the field to read on the related records`,
+      };
+    }
+
+    return this.getWorkspaceMemberRelationFilterError({
+      workspaceMemberRelationFilterFieldMetadataUniversalIdentifier,
+      workspaceMemberRelationFilterValues,
+      relatedObjectMetadataUniversalIdentifier:
+        workspaceMemberRelationFieldMetadata.relationTargetObjectMetadataUniversalIdentifier,
+      flatFieldMetadataMaps,
+    });
+  }
+
+  private getWorkspaceMemberRelationFilterError({
+    workspaceMemberRelationFilterFieldMetadataUniversalIdentifier,
+    workspaceMemberRelationFilterValues,
+    relatedObjectMetadataUniversalIdentifier,
+    flatFieldMetadataMaps,
+  }: {
+    workspaceMemberRelationFilterFieldMetadataUniversalIdentifier:
+      | string
+      | null
+      | undefined;
+    workspaceMemberRelationFilterValues: string[] | null | undefined;
+    relatedObjectMetadataUniversalIdentifier: string;
+    flatFieldMetadataMaps:
+      | UniversalFlatEntityMaps<UniversalFlatFieldMetadata>
+      | undefined;
+  }): FlatEntityValidationError | undefined {
+    if (
+      !isDefined(
+        workspaceMemberRelationFilterFieldMetadataUniversalIdentifier,
+      ) &&
+      !isDefined(workspaceMemberRelationFilterValues)
+    ) {
+      return undefined;
+    }
+
+    if (
+      !isDefined(
+        workspaceMemberRelationFilterFieldMetadataUniversalIdentifier,
+      ) ||
+      !isNonEmptyArray(workspaceMemberRelationFilterValues) ||
+      !workspaceMemberRelationFilterValues.every(isNonEmptyString)
+    ) {
+      return {
+        code: RowLevelPermissionPredicateExceptionCode.INVALID_ROW_LEVEL_PERMISSION_PREDICATE_DATA,
+        message: t`A workspace member relation filter needs a field and at least one value`,
+        userFriendlyMessage: msg`Choose the field and the values to keep on the related records`,
+      };
+    }
+
+    const workspaceMemberRelationFilterFieldMetadata =
+      this.findWorkspaceMemberFieldMetadata({
+        workspaceMemberFieldMetadataUniversalIdentifier:
+          workspaceMemberRelationFilterFieldMetadataUniversalIdentifier,
+        flatFieldMetadataMaps,
+      });
+
+    if (!isDefined(workspaceMemberRelationFilterFieldMetadata)) {
+      return {
+        code: RowLevelPermissionPredicateExceptionCode.FIELD_METADATA_NOT_FOUND,
+        message: t`Workspace member relation filter field metadata not found`,
+        userFriendlyMessage: msg`Workspace member relation filter field metadata not found`,
+      };
+    }
+
+    if (
+      workspaceMemberRelationFilterFieldMetadata.objectMetadataUniversalIdentifier !==
+        relatedObjectMetadataUniversalIdentifier ||
+      !WORKSPACE_MEMBER_RELATION_FILTER_FIELD_TYPES.includes(
+        workspaceMemberRelationFilterFieldMetadata.type,
+      )
+    ) {
+      const workspaceMemberRelationFilterFieldName =
+        workspaceMemberRelationFilterFieldMetadata.name;
+
+      return {
+        code: RowLevelPermissionPredicateExceptionCode.INVALID_ROW_LEVEL_PERMISSION_PREDICATE_DATA,
+        message: t`Field "${workspaceMemberRelationFilterFieldName}" is not a select, text or boolean field of the related records`,
+        userFriendlyMessage: msg`Filter the related records on one of their select, text or boolean fields`,
       };
     }
 
@@ -883,6 +990,16 @@ export class FlatRowLevelPermissionPredicateValidatorService {
       };
     }
 
+    const isRecordIdOfWorkspaceMemberFieldTarget =
+      fieldMetadata.type === FieldMetadataType.UUID &&
+      fieldMetadata.name === 'id' &&
+      fieldMetadata.objectMetadataUniversalIdentifier ===
+        workspaceMemberFieldMetadata.relationTargetObjectMetadataUniversalIdentifier;
+
+    if (isRecordIdOfWorkspaceMemberFieldTarget) {
+      return undefined;
+    }
+
     if (
       fieldMetadata.type !== FieldMetadataType.RELATION ||
       !isDefined(
@@ -898,6 +1015,45 @@ export class FlatRowLevelPermissionPredicateValidatorService {
         code: RowLevelPermissionPredicateExceptionCode.INVALID_ROW_LEVEL_PERMISSION_PREDICATE_DATA,
         message: t`Fields "${fieldName}" and "${workspaceMemberFieldName}" must be relations pointing to the same object to be compared`,
         userFriendlyMessage: msg`These two relation fields do not point to the same object`,
+      };
+    }
+
+    return undefined;
+  }
+
+  private getOneToManyRelationError({
+    fieldMetadata,
+    operand,
+    relationFieldMetadataUniversalIdentifier,
+  }: {
+    fieldMetadata: UniversalFlatFieldMetadata;
+    operand: RowLevelPermissionPredicateOperand;
+    relationFieldMetadataUniversalIdentifier: string | null;
+  }) {
+    if (
+      isDefined(relationFieldMetadataUniversalIdentifier) ||
+      !isMorphOrRelationUniversalFlatFieldMetadata(fieldMetadata) ||
+      fieldMetadata.universalSettings?.relationType !== RelationType.ONE_TO_MANY
+    ) {
+      return undefined;
+    }
+
+    if (fieldMetadata.type === FieldMetadataType.MORPH_RELATION) {
+      return {
+        code: RowLevelPermissionPredicateExceptionCode.INVALID_ROW_LEVEL_PERMISSION_PREDICATE_DATA,
+        message: t`A one-to-many morph relation cannot be compared directly, go through the relation to compare a field of its records`,
+        userFriendlyMessage: msg`This operand is not supported for this relation`,
+      };
+    }
+
+    if (
+      operand !== RowLevelPermissionPredicateOperand.IS_EMPTY &&
+      operand !== RowLevelPermissionPredicateOperand.IS_NOT_EMPTY
+    ) {
+      return {
+        code: RowLevelPermissionPredicateExceptionCode.INVALID_ROW_LEVEL_PERMISSION_PREDICATE_DATA,
+        message: t`A one-to-many relation only supports the IS_EMPTY and IS_NOT_EMPTY operands, go through the relation to compare a field of its records`,
+        userFriendlyMessage: msg`This operand is not supported for this relation`,
       };
     }
 
