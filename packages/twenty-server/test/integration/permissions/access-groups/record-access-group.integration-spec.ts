@@ -1,7 +1,6 @@
 import { createOneOperation } from 'test/integration/graphql/utils/create-one-operation.util';
 import { makeGraphqlApiRequest } from 'test/integration/graphql/utils/make-graphql-api-request.util';
 import { updateOneOperationFactory } from 'test/integration/graphql/utils/update-one-operation-factory.util';
-import { updateFeatureFlag } from 'test/integration/metadata/suites/utils/update-feature-flag.util';
 import { revokeObjectRecordsPermissions } from 'test/integration/metadata/suites/object-permission/utils/revoke-object-records-permissions.util';
 import { upsertRowLevelPermissionRules } from 'test/integration/metadata/suites/row-level-permission-predicate/utils/upsert-row-level-permission-rules.util';
 import { createOneRole } from 'test/integration/metadata/suites/role/utils/create-one-role.util';
@@ -9,7 +8,6 @@ import { deleteOneRole } from 'test/integration/metadata/suites/role/utils/delet
 import { findRoleAccessGroupCompactIds } from 'test/integration/permissions/utils/find-role-access-group-compact-ids.util';
 import { getAppProviderByClassName } from 'test/integration/utils/get-app-provider-by-class-name.util';
 import {
-  FeatureFlagKey,
   RowLevelPermissionPredicateGroupLogicalOperator,
   RowLevelPermissionPredicateOperand,
 } from 'twenty-shared/types';
@@ -42,12 +40,16 @@ describe('access group ids on records (integration)', () => {
   let recordAccessGroupComputationService: RecordAccessGroupComputationService;
   let objectMetadataId: string;
   let jobTitleFieldMetadataId: string;
-  let originalPeople: Pick<PersonRow, 'id' | 'jobTitle'>[];
+  const [parisPersonId, londonPersonId] = [v4(), v4()].sort();
+  const people: Pick<PersonRow, 'id' | 'jobTitle'>[] = [
+    { id: parisPersonId, jobTitle: 'Paris office' },
+    { id: londonPersonId, jobTitle: 'London office' },
+  ];
 
   const readPeople = (): Promise<PersonRow[]> =>
     global.testDataSource.query(
       `SELECT "id", "jobTitle", "_accessGroupIds" AS "accessGroupIds" FROM ${PERSON_TABLE} WHERE "id" = ANY($1) ORDER BY "id"`,
-      [originalPeople.map(({ id }) => id)],
+      [people.map(({ id }) => id)],
     );
 
   const readCompactIds = async ({
@@ -96,23 +98,19 @@ describe('access group ids on records (integration)', () => {
       `SELECT "id" FROM core."fieldMetadata" WHERE "objectMetadataId" = $1 AND "name" = 'jobTitle'`,
       [objectMetadataId],
     );
-    originalPeople = await global.testDataSource.query(
-      `SELECT "id", "jobTitle" FROM ${PERSON_TABLE} ORDER BY "id" LIMIT 2`,
-    );
-
-    await global.testDataSource.query(
-      `UPDATE ${PERSON_TABLE} SET "jobTitle" = CASE "id" WHEN $1 THEN 'Paris office' ELSE 'London office' END WHERE "id" = ANY($2)`,
-      [originalPeople[0].id, originalPeople.map(({ id }) => id)],
-    );
+    for (const person of people) {
+      await createOneOperation({
+        objectMetadataSingularName: 'person',
+        input: person,
+      });
+    }
   });
 
   afterAll(async () => {
-    for (const { id, jobTitle } of originalPeople) {
-      await global.testDataSource.query(
-        `UPDATE ${PERSON_TABLE} SET "jobTitle" = $1 WHERE "id" = $2`,
-        [jobTitle, id],
-      );
-    }
+    await global.testDataSource.query(
+      `DELETE FROM ${PERSON_TABLE} WHERE "id" = ANY($1)`,
+      [people.map(({ id }) => id)],
+    );
 
     await global.testDataSource.query(
       `UPDATE ${PERSON_TABLE} SET "_accessGroupIds" = NULL`,
@@ -123,7 +121,7 @@ describe('access group ids on records (integration)', () => {
   it('should leave records of an object without rules untouched', async () => {
     await global.testDataSource.query(
       `UPDATE ${PERSON_TABLE} SET "_accessGroupIds" = NULL WHERE "id" = ANY($1)`,
-      [originalPeople.map(({ id }) => id)],
+      [people.map(({ id }) => id)],
     );
     await syncAndRecompute();
 
@@ -266,11 +264,6 @@ describe('access group ids on records (integration)', () => {
         ],
       },
     });
-    await updateFeatureFlag({
-      featureFlag: FeatureFlagKey.IS_ACCESS_GROUPS_ENABLED,
-      value: true,
-      expectToFail: false,
-    });
 
     try {
       await syncAndRecompute();
@@ -338,11 +331,6 @@ describe('access group ids on records (integration)', () => {
         `DELETE FROM ${PERSON_TABLE} WHERE "id" = ANY($1)`,
         [[createdPersonId, systemCreatedPersonId].filter(isDefined)],
       );
-      await updateFeatureFlag({
-        featureFlag: FeatureFlagKey.IS_ACCESS_GROUPS_ENABLED,
-        value: false,
-        expectToFail: false,
-      });
       await deleteOneRole({
         expectToFail: false,
         input: { idToDelete: roleId },

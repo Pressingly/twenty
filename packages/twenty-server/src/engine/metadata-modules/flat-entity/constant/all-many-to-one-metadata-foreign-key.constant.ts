@@ -116,6 +116,9 @@ export const ALL_MANY_TO_ONE_METADATA_FOREIGN_KEY = {
     calendarEndFieldMetadata: {
       foreignKey: 'calendarEndFieldMetadataId',
     },
+    listPinnedFieldMetadata: {
+      foreignKey: 'listPinnedFieldMetadataId',
+    },
     kanbanAggregateOperationFieldMetadata: {
       foreignKey: 'kanbanAggregateOperationFieldMetadataId',
     },
@@ -241,6 +244,9 @@ export const ALL_MANY_TO_ONE_METADATA_FOREIGN_KEY = {
     rowLevelPermissionRule: {
       foreignKey: 'rowLevelPermissionRuleId',
     },
+    sourceFieldMetadata: {
+      foreignKey: 'sourceFieldMetadataId',
+    },
   },
   pageLayout: {
     workspace: null,
@@ -285,6 +291,9 @@ export const ALL_MANY_TO_ONE_METADATA_FOREIGN_KEY = {
     },
     workspaceMemberRelationFieldMetadata: {
       foreignKey: 'workspaceMemberRelationFieldMetadataId',
+    },
+    workspaceMemberRelationFilterFieldMetadata: {
+      foreignKey: 'workspaceMemberRelationFilterFieldMetadataId',
     },
     objectMetadata: {
       foreignKey: 'objectMetadataId',

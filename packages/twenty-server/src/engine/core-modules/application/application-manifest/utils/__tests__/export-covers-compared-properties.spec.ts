@@ -34,9 +34,9 @@ import {
   ViewFilterGroupLogicalOperator,
   ViewFilterOperand,
   ViewOpenRecordIn,
+  ViewPresetFilter,
   ViewSortDirection,
   ViewType,
-  ViewVisibility,
   WidgetType,
 } from 'twenty-shared/types';
 import { isDefined } from 'twenty-shared/utils';
@@ -115,6 +115,18 @@ const VIEW_FIELD_MANIFEST: ViewFieldManifest = {
   aggregateOperation: AggregateOperations.COUNT,
   viewFieldGroupUniversalIdentifier: VIEW_FIELD_GROUP_UID,
   relationTargetFieldMetadataUniversalIdentifier: FIELD_UID,
+  relationScope: {
+    filters: [],
+    filterGroups: [],
+    sorts: [
+      {
+        fieldMetadataUniversalIdentifier: FIELD_UID,
+        direction: ViewSortDirection.ASC,
+      },
+    ],
+    limit: 1,
+  },
+  label: 'Open opportunities',
 };
 
 const STANDALONE_VIEW_FIELD_MANIFEST: StandaloneViewFieldManifest = {
@@ -170,18 +182,19 @@ const VIEW_MANIFEST: ViewManifest = {
   icon: 'IconLayoutKanban',
   position: 3,
   isCompact: true,
-  visibility: ViewVisibility.UNLISTED,
   openRecordIn: ViewOpenRecordIn.RECORD_PAGE,
   mainGroupByFieldMetadataUniversalIdentifier: FIELD_UID,
   shouldHideEmptyGroups: true,
   groupLoadLimit: 25,
   anyFieldFilterValue: 'acme',
+  presetFilter: ViewPresetFilter.INBOX_OPEN,
   kanbanColumnWidth: 240,
   kanbanAggregateOperation: AggregateOperations.SUM,
   kanbanAggregateOperationFieldMetadataUniversalIdentifier: FIELD_UID,
   calendarLayout: ViewCalendarLayout.WEEK,
   calendarFieldMetadataUniversalIdentifier: FIELD_UID,
   calendarEndFieldMetadataUniversalIdentifier: FIELD_UID,
+  listPinnedFieldMetadataUniversalIdentifier: FIELD_UID,
 };
 
 const VIEW_CHILD_CONVERSION_CONTEXT = {
@@ -239,6 +252,7 @@ const NAVIGATION_MENU_ITEM_MANIFEST: Required<
   link: 'https://example.com/pets',
   nativePageKey: 'workflows',
   builtInSectionKey: 'favorites',
+  visibleItemLimit: 10,
   parentUniversalIdentifier: '88888888-8888-4888-8888-888888888888',
   viewUniversalIdentifier: VIEW_UID,
   targetObjectUniversalIdentifier: OBJECT_UID,
@@ -250,13 +264,7 @@ const PAGE_LAYOUT_KIND_GAPS = {
     'page layouts, tabs and widgets are never soft-deleted; the column is scheduled for removal',
 };
 
-const VIEW_KIND_GAPS = {
-  deletedAt:
-    'views and their children are never soft-deleted; the column is scheduled for removal',
-};
-
 const NESTED_VIEW_CHILD_GAPS = {
-  ...VIEW_KIND_GAPS,
   viewUniversalIdentifier:
     'a nested child is written under its view; the standalone view field converter emits it',
 };
@@ -343,6 +351,9 @@ const ALL_RECORDS_UNDER_RECORDS_PERMISSIONS =
   'written as can…AllRecords under recordsPermissions';
 const FIELD_RESTRICTION_LISTS =
   'written as unreadableFields and uneditableFields under its object or rule';
+
+const NOT_IN_APP_MANIFESTS_YET =
+  'only set on individual roles, which are not exported';
 
 const NESTED_IN_RULE =
   'a predicate and a predicate group are written under their rule';
@@ -499,6 +510,7 @@ const EXPORTED_KINDS: ExportedKind[] = [
     metadataName: 'fieldMetadata',
     emittedProperties: Object.keys(
       fromFlatFieldMetadataToFieldManifest({
+        formulaFields: [],
         flatFieldMetadataOptionMaps: createEmptyFlatEntityMaps(),
         flatFieldMetadata: getFlatFieldMetadataMock({
           universalIdentifier: FIELD_UID,
@@ -559,12 +571,8 @@ const EXPORTED_KINDS: ExportedKind[] = [
       }),
     ),
     renamedProperties: {},
-    workspaceLocalProperties: [
-      'isActive',
-      'universalOverrides',
-      'createdByUserWorkspaceId',
-    ],
-    knownGaps: VIEW_KIND_GAPS,
+    workspaceLocalProperties: ['isActive', 'universalOverrides', 'isPrivate'],
+    knownGaps: {},
   },
   {
     metadataName: 'viewField',
@@ -576,9 +584,9 @@ const EXPORTED_KINDS: ExportedKind[] = [
         }),
       }),
     ),
-    renamedProperties: {},
+    renamedProperties: { universalRelationScope: 'relationScope' },
     workspaceLocalProperties: ['isActive', 'universalOverrides'],
-    knownGaps: VIEW_KIND_GAPS,
+    knownGaps: {},
   },
   {
     metadataName: 'viewFilter',
@@ -730,6 +738,8 @@ const EXPORTED_KINDS: ExportedKind[] = [
       ...PAGE_LAYOUT_KIND_GAPS,
       conditionalAvailabilityExpression:
         'no manifest slot; a widget carrying one is reported as unsupported',
+      conditionalAvailability:
+        'no manifest slot; a widget carrying one is reported as unsupported',
     },
   },
   {
@@ -793,6 +803,7 @@ const EXPORTED_KINDS: ExportedKind[] = [
       rowLevelPermissionPredicateGroupUniversalIdentifier:
         FIELD_RESTRICTION_LISTS,
       rowLevelPermissionRuleUniversalIdentifier: FIELD_RESTRICTION_LISTS,
+      sourceFieldMetadataUniversalIdentifier: NOT_IN_APP_MANIFESTS_YET,
     },
   },
   {
@@ -881,6 +892,9 @@ const EXPORTED_KINDS: ExportedKind[] = [
         'no manifest slot yet for a predicate reached through a relation',
       workspaceMemberRelationFieldMetadataUniversalIdentifier:
         WORKSPACE_MEMBER_RELATION_GAP,
+      workspaceMemberRelationFilterFieldMetadataUniversalIdentifier:
+        WORKSPACE_MEMBER_RELATION_GAP,
+      workspaceMemberRelationFilterValues: WORKSPACE_MEMBER_RELATION_GAP,
       rowLevelPermissionRuleUniversalIdentifier: NESTED_IN_RULE,
     },
   },
@@ -926,11 +940,9 @@ const EXPORTED_KINDS: ExportedKind[] = [
       exportWorkflowManifestOrThrow(WORKFLOW_MANIFEST),
     ),
     renamedProperties: { versionDefinitionHash: 'version' },
-    workspaceLocalProperties: ['isPrivate', 'createdByUserWorkspaceId'],
+    workspaceLocalProperties: ['isPrivate'],
     knownGaps: {
       isSystem: 'system workflows are reported as excluded',
-      lastPublishedVersionId:
-        'legacy workspace version pointer, kept while the active version matches the definition',
       lastPublishedCoreWorkflowVersionId:
         'the sync points it at the active version, or at the one it publishes from the definition',
     },
@@ -939,11 +951,7 @@ const EXPORTED_KINDS: ExportedKind[] = [
     metadataName: 'agent',
     emittedProperties: Object.keys(EXPORTED_AGENT_MANIFEST),
     renamedProperties: {},
-    workspaceLocalProperties: [
-      ...WORKSPACE_LOCAL_PROPERTIES,
-      'isPrivate',
-      'createdByUserWorkspaceId',
-    ],
+    workspaceLocalProperties: [...WORKSPACE_LOCAL_PROPERTIES, 'isPrivate'],
     knownGaps: {
       modelConfiguration:
         'no manifest slot; an agent with one is reported as unsupported',
@@ -1000,7 +1008,7 @@ const EXPORTED_KINDS: ExportedKind[] = [
     renamedProperties: {
       objectMetadataUniversalIdentifier: 'objectUniversalIdentifier',
     },
-    workspaceLocalProperties: [],
+    workspaceLocalProperties: WORKSPACE_LOCAL_PROPERTIES,
     knownGaps: {},
   },
 ];

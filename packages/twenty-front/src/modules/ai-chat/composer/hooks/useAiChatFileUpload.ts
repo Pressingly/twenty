@@ -1,10 +1,10 @@
 import { aiChatComposerUploadingFilesFamilyState } from '@/ai-chat/composer/states/aiChatComposerUploadingFilesFamilyState';
 import { aiChatComposerAttachmentsFamilyState } from '@/ai-chat/composer/states/aiChatComposerAttachmentsFamilyState';
-import { aiChatThreadRecordFamilySelector } from '@/ai-chat/threads/states/selectors/aiChatThreadRecordFamilySelector';
 import { useDirectFileUpload } from '@/file/hooks/useDirectFileUpload';
+import { formatFileSize } from '@/file/utils/formatFileSize';
 import { useLingui } from '@lingui/react/macro';
 import { useStore } from 'jotai';
-import { AgentChatThreadConversationType } from 'twenty-shared/ai';
+import { CODE_INTERPRETER_MAX_INPUT_FILE_SIZE_BYTES } from 'twenty-shared/ai';
 import { isDefined, isNonEmptyArray } from 'twenty-shared/utils';
 import { useToast } from 'twenty-ui/components/feedback';
 
@@ -78,25 +78,36 @@ export const useAiChatFileUpload = () => {
     files: File[];
     threadId: string;
   }) => {
-    const currentThread = store.get(
-      aiChatThreadRecordFamilySelector.selectorFamily(threadId),
-    );
+    const acceptedFiles = files.filter((file) => {
+      if (file.size <= CODE_INTERPRETER_MAX_INPUT_FILE_SIZE_BYTES) {
+        return true;
+      }
 
-    if (
-      currentThread?.conversationType ===
-      AgentChatThreadConversationType.DIRECT_MESSAGE
-    ) {
+      const fileName = file.name;
+      const maxUploadSize = formatFileSize(
+        CODE_INTERPRETER_MAX_INPUT_FILE_SIZE_BYTES,
+      );
+
+      enqueueToast({
+        status: 'error',
+        children: t`Couldn't attach "${fileName}". Files must be ${maxUploadSize} or smaller.`,
+      });
+
+      return false;
+    });
+
+    if (!isNonEmptyArray(acceptedFiles)) {
       return [];
     }
 
     store.set(
       aiChatComposerUploadingFilesFamilyState.atomFamily({ threadId }),
-      (previousUploadingFiles) => [...previousUploadingFiles, ...files],
+      (previousUploadingFiles) => [...previousUploadingFiles, ...acceptedFiles],
     );
 
     const successfulUploads = (
       await Promise.all(
-        files.map((file) => uploadComposerFile({ file, threadId })),
+        acceptedFiles.map((file) => uploadComposerFile({ file, threadId })),
       )
     ).filter(isDefined);
 

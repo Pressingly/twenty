@@ -57,8 +57,8 @@ jest.mock('@/ai-chat/messages/components/AiChatErrorRenderer', () => ({
   AiChatErrorRenderer: ({ error }: { error: Error }) => <>{error.message}</>,
 }));
 
-jest.mock('@/ui/input/components/LightCopyIconButton', () => ({
-  LightCopyIconButton: () => null,
+jest.mock('~/hooks/useCopyToClipboard', () => ({
+  useCopyToClipboard: () => ({ copyToClipboard: jest.fn() }),
 }));
 
 jest.mock('@/ai-chat/messages/utils/scrollToAiChatMessage', () => ({
@@ -297,7 +297,7 @@ describe('AiChatMessage', () => {
     });
 
     expect(screen.getByText('Julia Martin')).toBeInTheDocument();
-    expect(screen.getAllByText(/ago$/)).toHaveLength(1);
+    expect(screen.getAllByRole('time')).toHaveLength(1);
   });
 
   it('keeps the current member message time outside the inbox', () => {
@@ -354,7 +354,7 @@ describe('AiChatMessage', () => {
       screen.getByText('Draft the October newsletter'),
     ).toBeInTheDocument();
     expect(screen.getByText('Unknown sender')).toBeInTheDocument();
-    expect(screen.getByText(/ago$/)).toBeInTheDocument();
+    expect(screen.getByRole('time')).toBeInTheDocument();
   });
 
   it('hides a reply Ada chose not to send', () => {
@@ -504,8 +504,30 @@ describe('AiChatMessage', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Reply' }));
 
-    expect(screen.getAllByText('Ada')).toHaveLength(2);
+    expect(screen.getByText('Ada')).toBeInTheDocument();
     expect(screen.getByText('No text content')).toBeInTheDocument();
+  });
+
+  it('drops the author header of an assistant turn that only ran tools', () => {
+    renderMessage({
+      messageId: TOOL_ONLY_ASSISTANT_MESSAGE.id,
+      isAiChatInboxEnabled: true,
+    });
+
+    expect(screen.queryByText('Ada')).not.toBeInTheDocument();
+  });
+
+  it('keeps showing an error on an assistant turn that only ran tools', () => {
+    renderMessage({
+      messageId: TOOL_ONLY_ASSISTANT_MESSAGE.id,
+      isAiChatInboxEnabled: true,
+      error: new Error('The agent failed while running.'),
+    });
+
+    expect(screen.getByText('Ada')).toBeInTheDocument();
+    expect(
+      screen.getByText('The agent failed while running.'),
+    ).toBeInTheDocument();
   });
 
   it('opens the assistant message a reply quotes', async () => {
