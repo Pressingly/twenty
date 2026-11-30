@@ -7,7 +7,6 @@ import {
   DateDisplayFormat,
   FieldMetadataType,
   IndexType,
-  MetadataWritability,
   NavigationMenuItemType,
   NumberDataType,
   ObjectOpenRecordIn,
@@ -24,7 +23,6 @@ import {
   ViewOpenRecordIn,
   ViewSortDirection,
   ViewType,
-  ViewVisibility,
   WidgetType,
 } from 'twenty-shared/types';
 import { SystemPermissionFlag } from 'twenty-shared/constants';
@@ -43,11 +41,6 @@ const buildFieldEnumBindings = (prefix: string[]): EnumBinding[] => [
     path: [...prefix, 'type'],
     symbol: 'FieldType',
     members: FieldMetadataType,
-  },
-  {
-    path: [...prefix, 'writability'],
-    symbol: 'MetadataWritability',
-    members: MetadataWritability,
   },
   {
     path: [...prefix, 'universalSettings', 'relationType'],
@@ -75,11 +68,6 @@ export const FIELD_ENUM_BINDINGS: EnumBinding[] = buildFieldEnumBindings([]);
 
 export const OBJECT_ENUM_BINDINGS: EnumBinding[] = [
   {
-    path: ['writability'],
-    symbol: 'MetadataWritability',
-    members: MetadataWritability,
-  },
-  {
     path: ['openRecordIn'],
     symbol: 'ObjectOpenRecordIn',
     members: ObjectOpenRecordIn,
@@ -91,9 +79,51 @@ export const INDEX_ENUM_BINDINGS: EnumBinding[] = [
   { path: ['indexType'], symbol: 'IndexType', members: IndexType },
 ];
 
+const ROW_LEVEL_RECORDS_PERMISSIONS_PREDICATE_GROUP_BOUND_DEPTH = 5;
+
+const buildRowLevelRecordsPermissionsPath = (predicateGroupDepth: number) => [
+  'recordsPermissions',
+  'objects',
+  '[]',
+  'rowLevelRecordsPermissions',
+  '[]',
+  ...Array.from({ length: predicateGroupDepth }, () => [
+    'predicateGroups',
+    '[]',
+  ]).flat(),
+];
+
+const buildRowLevelRecordsPermissionsEnumBindings = (): EnumBinding[] => [
+  ...Array.from(
+    { length: ROW_LEVEL_RECORDS_PERMISSIONS_PREDICATE_GROUP_BOUND_DEPTH + 1 },
+    (_, predicateGroupDepth) => ({
+      path: [
+        ...buildRowLevelRecordsPermissionsPath(predicateGroupDepth),
+        'predicates',
+        '[]',
+        'operand',
+      ],
+      symbol: 'RowLevelPermissionPredicateOperand',
+      members: RowLevelPermissionPredicateOperand,
+    }),
+  ),
+  ...Array.from(
+    { length: ROW_LEVEL_RECORDS_PERMISSIONS_PREDICATE_GROUP_BOUND_DEPTH },
+    (_, index) => ({
+      path: [
+        ...buildRowLevelRecordsPermissionsPath(index + 1),
+        'logicalOperator',
+      ],
+      symbol: 'RowLevelPermissionPredicateGroupLogicalOperator',
+      members: RowLevelPermissionPredicateGroupLogicalOperator,
+    }),
+  ),
+];
+
 export const buildRoleEnumBindings = (
   systemPermissionFlag: Record<string, string>,
 ): EnumBinding[] => [
+  ...buildRowLevelRecordsPermissionsEnumBindings(),
   {
     path: ['rowLevelPermissionPredicateGroups', '[]', 'logicalOperator'],
     symbol: 'RowLevelPermissionPredicateGroupLogicalOperator',
@@ -119,13 +149,34 @@ const buildAggregateOperationBinding = (path: string[]): EnumBinding => ({
   members: AggregateOperations,
 });
 
+const buildViewFieldRelationScopeEnumBindings = (
+  prefix: string[],
+): EnumBinding[] => [
+  {
+    path: [...prefix, 'filters', '[]', 'operand'],
+    symbol: 'ViewFilterOperand',
+    members: ViewFilterOperand,
+  },
+  {
+    path: [...prefix, 'filterGroups', '[]', 'logicalOperator'],
+    symbol: 'ViewFilterGroupLogicalOperator',
+    members: ViewFilterGroupLogicalOperator,
+  },
+  {
+    path: [...prefix, 'sorts', '[]', 'direction'],
+    symbol: 'ViewSortDirection',
+    members: ViewSortDirection,
+  },
+  buildAggregateOperationBinding([...prefix, 'aggregateOperation']),
+];
+
 export const VIEW_FIELD_ENUM_BINDINGS: EnumBinding[] = [
   buildAggregateOperationBinding(['aggregateOperation']),
+  ...buildViewFieldRelationScopeEnumBindings(['relationScope']),
 ];
 
 export const VIEW_ENUM_BINDINGS: EnumBinding[] = [
   { path: ['type'], symbol: 'ViewType', members: ViewType },
-  { path: ['visibility'], symbol: 'ViewVisibility', members: ViewVisibility },
   {
     path: ['openRecordIn'],
     symbol: 'ViewOpenRecordIn',
@@ -138,6 +189,7 @@ export const VIEW_ENUM_BINDINGS: EnumBinding[] = [
     members: ViewCalendarLayout,
   },
   buildAggregateOperationBinding(['fields', '[]', 'aggregateOperation']),
+  ...buildViewFieldRelationScopeEnumBindings(['fields', '[]', 'relationScope']),
   {
     path: ['filters', '[]', 'operand'],
     symbol: 'ViewFilterOperand',
@@ -255,10 +307,12 @@ export const writeDefineFile = ({
   definer,
   config,
   enumBindings = [],
+  importStatements = [],
 }: {
   definer: string;
   config: unknown;
   enumBindings?: EnumBinding[];
+  importStatements?: string[];
 }): { content: string; requiredSdkExports: string[] } => {
   const usedSymbols = new Set<string>();
 
@@ -293,7 +347,7 @@ export const writeDefineFile = ({
       : `import {\n${imported.map((name) => `  ${name},`).join('\n')}\n} from 'twenty-sdk/define';`;
 
   return {
-    content: `${importStatement}
+    content: `${[...importStatements, importStatement].join('\n')}
 
 export default ${definer}(${body});
 `,

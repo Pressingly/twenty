@@ -11,7 +11,6 @@ import { graphqlMocks } from '~/testing/graphqlMocks';
 import {
   type CreateOneFieldMetadataItemMutation,
   type CreateOneFieldMetadataItemMutationVariables,
-  MetadataWritability,
 } from '~/generated-metadata/graphql';
 import { getMockFieldMetadataItemOrThrow } from '~/testing/utils/getMockFieldMetadataItemOrThrow';
 import { getMockObjectMetadataItemOrThrow } from '~/testing/utils/getMockObjectMetadataItemOrThrow';
@@ -45,7 +44,9 @@ const meta: Meta<PageDecoratorArgs> = {
                 description: variables.input.field.description ?? null,
                 icon: variables.input.field.icon ?? null,
                 isUnique: variables.input.field.isUnique ?? null,
+                isUIEditable: fieldMetadataItem.isUIEditable ?? null,
                 settings: variables.input.field.settings ?? null,
+                formula: variables.input.field.formula ?? null,
                 defaultValue: variables.input.field.defaultValue ?? null,
                 options: variables.input.field.options ?? null,
                 isActive:
@@ -70,7 +71,6 @@ const meta: Meta<PageDecoratorArgs> = {
                 __typename: 'Field',
                 id: '20202020-0000-4000-8000-000000000001',
                 applicationId: fieldMetadataItem.applicationId ?? '',
-                writability: MetadataWritability.OPEN,
                 object: {
                   __typename: 'Object',
                   id: variables.input.field.objectMetadataId,

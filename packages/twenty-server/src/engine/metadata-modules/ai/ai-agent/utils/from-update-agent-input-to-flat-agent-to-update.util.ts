@@ -6,6 +6,7 @@ import {
 } from 'twenty-shared/utils';
 import { v4 } from 'uuid';
 
+import { isPrivatableEntityVisibleToCaller } from 'src/engine/permissions/metadata-permissions/utils/is-privatable-entity-visible-to-caller.util';
 import {
   AiException,
   AiExceptionCode,
@@ -79,10 +80,15 @@ const computeAgentFlatRoleTargetToUpdate = ({
       id: v4(),
       roleId,
       roleUniversalIdentifier: flatRole.universalIdentifier,
+      isSystemSideEffect: false,
       userWorkspaceId: null,
       agentId: flatAgent.id,
       agentUniversalIdentifier: flatAgent.universalIdentifier,
       apiKeyId: null,
+      webhookId: null,
+      webhookUniversalIdentifier: null,
+      targetApplicationId: null,
+      targetApplicationUniversalIdentifier: null,
       createdAt: updatedAt,
       updatedAt,
       universalIdentifier: v4(),
@@ -142,7 +148,10 @@ export const fromUpdateAgentInputToFlatAgentToUpdate = ({
     flatEntityMaps: flatAgentMaps,
   });
 
-  if (!isDefined(existingFlatAgent)) {
+  if (
+    !isDefined(existingFlatAgent) ||
+    !isPrivatableEntityVisibleToCaller({ privatableEntity: existingFlatAgent })
+  ) {
     throw new AiException('Agent not found', AiExceptionCode.AGENT_NOT_FOUND, {
       userFriendlyMessage: msg`The agent you are looking for could not be found. It may have been deleted or you may not have access to it.`,
     });
@@ -197,6 +206,8 @@ export const fromUpdateAgentInputToFlatAgentToUpdate = ({
       workspaceCustomApplicationUniversalIdentifier,
     });
 
+  const { isPrivate } = rawUpdateAgentInput;
+
   const flatAgentToUpdate: FlatAgent = {
     ...mergeUpdateInExistingRecord({
       existing: existingFlatAgent,
@@ -204,6 +215,7 @@ export const fromUpdateAgentInputToFlatAgentToUpdate = ({
       update: updatedEditableProperties,
     }),
     overrides,
+    ...(isDefined(isPrivate) ? { isPrivate } : {}),
   };
 
   const {

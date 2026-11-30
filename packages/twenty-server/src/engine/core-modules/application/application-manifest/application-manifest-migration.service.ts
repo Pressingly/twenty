@@ -6,10 +6,13 @@ import { isDefined } from 'twenty-shared/utils';
 
 import { ComputeApplicationManifestAllUniversalFlatEntityMapsService } from 'src/engine/core-modules/application/application-manifest/services/compute-application-manifest-all-universal-flat-entity-maps.service';
 import { buildApplicationWorkflowCronTriggerCacheEntries } from 'src/engine/core-modules/application/application-manifest/utils/build-application-workflow-cron-trigger-cache-entries.util';
+import { addValidationRuleManifestsToFlatEntityMapsOrThrow } from 'src/engine/core-modules/application/application-manifest/utils/add-validation-rule-manifests-to-flat-entity-maps-or-throw.util';
 import { addWorkflowManifestsToFlatEntityMapsOrThrow } from 'src/engine/core-modules/application/application-manifest/utils/add-workflow-manifests-to-flat-entity-maps-or-throw.util';
 import { preallocateWorkflowReferenceIds } from 'src/engine/core-modules/application/application-manifest/utils/preallocate-workflow-reference-ids.util';
 import { buildAllFlatEntityOperationRecordByMetadataNameFromFromTo } from 'src/engine/core-modules/application/application-manifest/utils/build-all-flat-entity-operation-record-by-metadata-name-from-from-to.util';
 import { buildFromToAllUniversalFlatEntityMaps } from 'src/engine/core-modules/application/application-manifest/utils/build-from-to-all-universal-flat-entity-maps.util';
+import { isMarketplaceApplication } from 'src/engine/core-modules/application/application-manifest/utils/is-marketplace-application.util';
+import { restrictMarketplaceApplicationRoleAssignabilityThroughMutation } from 'src/engine/core-modules/application/application-manifest/utils/restrict-marketplace-application-role-assignability-through-mutation.util';
 import { getApplicationSubAllFlatEntityMaps } from 'src/engine/core-modules/application/application-manifest/utils/get-application-sub-all-flat-entity-maps.util';
 import { assertConnectionProviderLogicFunctionsAreOwn } from 'src/engine/core-modules/application/application-manifest/utils/assert-connection-provider-logic-functions-are-own.util';
 import { resolveApplicationReferenceIdOrThrow } from 'src/engine/core-modules/application/application-manifest/utils/resolve-application-reference-id-or-throw.util';
@@ -20,15 +23,17 @@ import {
 import { ApplicationService } from 'src/engine/core-modules/application/application.service';
 import { type FlatApplication } from 'src/engine/core-modules/application/types/flat-application.type';
 import { LoggerService } from 'src/engine/core-modules/logger/logger.service';
-import { WorkflowVersionCoreSyncService } from 'src/engine/core-modules/workflow/services/workflow-version-core-sync.service';
+import { CoreWorkflowTriggerService } from 'src/engine/core-modules/workflow/services/core-workflow-trigger.service';
 import { ConnectedAccountMetadataService } from 'src/engine/metadata-modules/connected-account/connected-account-metadata.service';
 import { findFlatEntityByUniversalIdentifierOrThrow } from 'src/engine/metadata-modules/flat-entity/utils/find-flat-entity-by-universal-identifier-or-throw.util';
 import { getMetadataFlatEntityMapsKey } from 'src/engine/metadata-modules/flat-entity/utils/get-metadata-flat-entity-maps-key.util';
+import { addFieldMetadataOptionDeletionsToOperationRecord } from 'src/engine/core-modules/application/application-manifest/utils/add-field-metadata-option-deletions-to-operation-record.util';
+import { findForeignFieldMetadataOptionsCollidingWithApplicationOptionsOrThrow } from 'src/engine/core-modules/application/application-manifest/utils/find-foreign-field-metadata-options-colliding-with-application-options-or-throw.util';
 import { WorkspaceCacheService } from 'src/engine/workspace-cache/services/workspace-cache.service';
 import { TWENTY_STANDARD_APPLICATION } from 'src/engine/workspace-manager/twenty-standard-application/constants/twenty-standard-applications';
 import { WorkspaceMigrationBuilderException } from 'src/engine/workspace-manager/workspace-migration/exceptions/workspace-migration-builder-exception';
 import { WorkspaceMigrationValidateBuildAndRunService } from 'src/engine/workspace-manager/workspace-migration/services/workspace-migration-validate-build-and-run-service';
-import { WorkspaceMigration } from 'src/engine/workspace-manager/workspace-migration/workspace-migration-builder/types/workspace-migration.type';
+import { type ApplicationManifestSyncResult } from 'src/engine/core-modules/application/application-manifest/types/application-manifest-sync-result.type';
 
 @Injectable()
 export class ApplicationManifestMigrationService {
@@ -38,7 +43,7 @@ export class ApplicationManifestMigrationService {
     private readonly applicationService: ApplicationService,
     private readonly computeManifestFlatEntityMapsService: ComputeApplicationManifestAllUniversalFlatEntityMapsService,
     private readonly logger: LoggerService,
-    private readonly workflowVersionCoreSyncService: WorkflowVersionCoreSyncService,
+    private readonly coreWorkflowTriggerService: CoreWorkflowTriggerService,
     private readonly connectedAccountMetadataService: ConnectedAccountMetadataService,
   ) {}
 
@@ -75,7 +80,14 @@ export class ApplicationManifestMigrationService {
       application: manifest.application,
       objects: [],
       fields: [],
-      logicFunctions: [preInstallLogicFunctionManifest],
+      // The app's objects don't exist yet: the full sync that follows adds the event triggers
+      logicFunctions: [
+        {
+          ...preInstallLogicFunctionManifest,
+          eventTriggerSettings: undefined,
+          databaseEventTriggerSettings: undefined,
+        },
+      ],
       frontComponents: [],
       permissionFlags: [],
       roles: [],
@@ -125,6 +137,7 @@ export class ApplicationManifestMigrationService {
         manifest: preInstallOnlyManifest,
         ownerFlatApplication,
         fromAllFlatEntityMaps,
+        existingAllFlatEntityMaps,
         now,
       });
 
@@ -183,10 +196,7 @@ export class ApplicationManifestMigrationService {
     dryRun?: boolean;
     inferDeletionFromMissingEntities?: boolean;
     shouldDeferActions?: boolean;
-  }): Promise<{
-    workspaceMigration: WorkspaceMigration;
-    hasSchemaMetadataChanged: boolean;
-  }> {
+  }): Promise<ApplicationManifestSyncResult> {
     const now = new Date().toISOString();
 
     const recomputeStart = performance.now();
@@ -212,6 +222,7 @@ export class ApplicationManifestMigrationService {
         manifest,
         ownerFlatApplication,
         fromAllFlatEntityMaps,
+        existingAllFlatEntityMaps,
         now,
       });
 
@@ -225,13 +236,24 @@ export class ApplicationManifestMigrationService {
 
     const hasWorkflows = (manifest.workflows ?? []).length > 0;
 
-    const workspaceCustomFlatApplication = hasWorkflows
-      ? (
-          await this.applicationService.findWorkspaceTwentyStandardAndCustomApplicationOrThrow(
-            { workspaceId },
-          )
-        ).workspaceCustomFlatApplication
-      : undefined;
+    const { workspaceCustomFlatApplication } =
+      await this.applicationService.findWorkspaceTwentyStandardAndCustomApplicationOrThrow(
+        { workspaceId },
+      );
+
+    const isOwnerMarketplaceApplication = isMarketplaceApplication({
+      universalIdentifier: ownerFlatApplication.universalIdentifier,
+      sourceType: ownerFlatApplication.sourceType,
+      workspaceCustomApplicationUniversalIdentifier:
+        workspaceCustomFlatApplication.universalIdentifier,
+    });
+
+    if (isOwnerMarketplaceApplication) {
+      restrictMarketplaceApplicationRoleAssignabilityThroughMutation({
+        manifest,
+        toAllUniversalFlatEntityMapsToMutate: toAllUniversalFlatEntityMaps,
+      });
+    }
 
     const idByUniversalIdentifierByMetadataName = hasWorkflows
       ? preallocateWorkflowReferenceIds({
@@ -259,7 +281,16 @@ export class ApplicationManifestMigrationService {
       now,
     });
 
-    const allFlatEntityOperationRecordByMetadataName =
+    addValidationRuleManifestsToFlatEntityMapsOrThrow({
+      validationRules: manifest.validationRules ?? [],
+      ownerFlatApplication,
+      inferDeletionFromMissingEntities,
+      existingAllFlatEntityMaps,
+      toAllUniversalFlatEntityMaps,
+      now,
+    });
+
+    const fromToFlatEntityOperationRecordByMetadataName =
       buildAllFlatEntityOperationRecordByMetadataNameFromFromTo({
         fromAllFlatEntityMaps,
         toAllUniversalFlatEntityMaps,
@@ -271,6 +302,27 @@ export class ApplicationManifestMigrationService {
           applicationUniversalIdentifier:
             ownerFlatApplication.universalIdentifier,
         },
+      });
+
+    const allFlatEntityOperationRecordByMetadataName =
+      addFieldMetadataOptionDeletionsToOperationRecord({
+        allFlatEntityOperationRecordByMetadataName:
+          fromToFlatEntityOperationRecordByMetadataName,
+        flatFieldMetadataOptionsToDelete:
+          findForeignFieldMetadataOptionsCollidingWithApplicationOptionsOrThrow(
+            {
+              existingFlatFieldMetadataOptionMaps:
+                existingAllFlatEntityMaps.flatFieldMetadataOptionMaps,
+              toFlatFieldMetadataOptionMaps:
+                toAllUniversalFlatEntityMaps.flatFieldMetadataOptionMaps,
+              toFlatFieldMetadataMaps:
+                toAllUniversalFlatEntityMaps.flatFieldMetadataMaps,
+              applicationUniversalIdentifier:
+                ownerFlatApplication.universalIdentifier,
+              workspaceCustomApplicationUniversalIdentifier:
+                workspaceCustomFlatApplication.universalIdentifier,
+            },
+          ),
       });
 
     const connectionProviderIdsToDelete = Object.values(
@@ -298,6 +350,7 @@ export class ApplicationManifestMigrationService {
           ownerFlatApplication.universalIdentifier,
         applicationDefaultRoleUniversalIdentifier:
           manifest.application.defaultRoleUniversalIdentifier,
+        isMarketplaceApplication: isOwnerMarketplaceApplication,
         idByUniversalIdentifierByMetadataName,
         dryRun: isDryRun,
         shouldDeferActions,
@@ -336,7 +389,7 @@ export class ApplicationManifestMigrationService {
         inferDeletionFromMissingEntities,
       });
 
-      await this.workflowVersionCoreSyncService.publishCronTriggerCacheEntries(
+      await this.coreWorkflowTriggerService.publishCronTriggerCacheEntries(
         buildApplicationWorkflowCronTriggerCacheEntries({
           workspaceId,
           workflows: applicationWorkflows,
@@ -347,6 +400,8 @@ export class ApplicationManifestMigrationService {
     return {
       workspaceMigration: validateAndBuildResult.workspaceMigration,
       hasSchemaMetadataChanged: validateAndBuildResult.hasSchemaMetadataChanged,
+      cascadeDeletionParentByUniversalIdentifier:
+        validateAndBuildResult.cascadeDeletionParentByUniversalIdentifier,
     };
   }
 
@@ -391,7 +446,7 @@ export class ApplicationManifestMigrationService {
       'flatLogicFunctionMaps',
     ]);
 
-    let defaultRoleId: string | null = null;
+    let requestedRoleId: string | null = null;
 
     for (const role of manifest.roles) {
       const flatRoleId = resolveApplicationReferenceIdOrThrow({
@@ -405,7 +460,7 @@ export class ApplicationManifestMigrationService {
         role.universalIdentifier ===
         manifest.application.defaultRoleUniversalIdentifier
       ) {
-        defaultRoleId = flatRoleId;
+        requestedRoleId = flatRoleId;
       }
     }
 
@@ -465,9 +520,14 @@ export class ApplicationManifestMigrationService {
         : {}),
       ...(isDefined(healthCheckLogicFunctionId) ||
       inferDeletionFromMissingEntities
-        ? { healthCheckLogicFunctionId }
+        ? {
+            healthCheckLogicFunctionId,
+            isUserHealthCheckEnabled:
+              manifest.application.healthCheckLogicFunction
+                ?.runOnUserPreferences ?? false,
+          }
         : {}),
-      ...(isDefined(defaultRoleId) ? { defaultRoleId } : {}),
+      ...(isDefined(requestedRoleId) ? { requestedRoleId } : {}),
     });
   }
 }

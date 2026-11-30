@@ -8,6 +8,7 @@ import { InjectCacheStorage } from 'src/engine/core-modules/cache-storage/decora
 import { CacheStorageService } from 'src/engine/core-modules/cache-storage/services/cache-storage.service';
 import { CacheStorageNamespace } from 'src/engine/core-modules/cache-storage/types/cache-storage-namespace.enum';
 import { UserWorkspaceEntity } from 'src/engine/core-modules/user-workspace/user-workspace.entity';
+import { WorkspaceInternalImportService } from 'src/engine/core-modules/workspace/services/workspace-internal-import.service';
 import { type CalendarChannelEntity } from 'src/engine/metadata-modules/calendar-channel/entities/calendar-channel.entity';
 import { type ConnectedAccountEntity } from 'src/engine/metadata-modules/connected-account/entities/connected-account.entity';
 import { WorkspaceOrmManager } from 'src/engine/twenty-orm/workspace-orm.manager';
@@ -46,6 +47,7 @@ export class CalendarEventsImportService {
     private readonly emailAliasManagerService: EmailAliasManagerService,
     @InjectRepository(UserWorkspaceEntity)
     private readonly userWorkspaceRepository: Repository<UserWorkspaceEntity>,
+    private readonly workspaceInternalImportService: WorkspaceInternalImportService,
   ) {}
 
   public async processCalendarEventsImport(
@@ -85,15 +87,13 @@ export class CalendarEventsImportService {
 
           const userWorkspace = await this.userWorkspaceRepository.findOne({
             where: {
-              id: (connectedAccount as unknown as { userWorkspaceId: string })
-                .userWorkspaceId,
+              id: connectedAccount.userWorkspaceId,
             },
           });
 
           const workspaceMemberRepository =
-            this.workspaceOrmManager.getRepository<WorkspaceMemberWorkspaceEntity>(
+            this.workspaceOrmManager.getRepositoryWithoutPermissionChecks<WorkspaceMemberWorkspaceEntity>(
               'workspaceMember',
-              { shouldBypassPermissionChecks: true },
             );
 
           const workspaceMember = userWorkspace
@@ -128,15 +128,22 @@ export class CalendarEventsImportService {
             );
           }
 
+          const isInternalImportEnabled =
+            await this.workspaceInternalImportService.isInternalImportEnabled({
+              workspaceId,
+            });
+
           const { filteredEvents, eventsToRemove } =
-            filterEventsAndReturnEventsToRemove(
-              [calendarChannel.handle, ...connectedAccount.handleAliases],
-              calendarEvents,
-              blocklist
+            filterEventsAndReturnEventsToRemove({
+              primaryHandle: calendarChannel.handle,
+              handleAliases: connectedAccount.handleAliases,
+              events: calendarEvents,
+              blocklist: blocklist
                 .map((blocklistItem) => blocklistItem.handle)
                 .filter(isDefined),
-              calendarChannel.excludePrivateEvents,
-            );
+              excludePrivateEvents: calendarChannel.excludePrivateEvents,
+              isInternalMessagesImportEnabled: isInternalImportEnabled,
+            });
 
           const eventExternalIdsToRemove = eventsToRemove.map(
             (event) => event.id,
@@ -156,9 +163,8 @@ export class CalendarEventsImportService {
           }
           if (eventExternalIdsToRemove.length > 0) {
             const calendarChannelEventAssociationRepository =
-              this.workspaceOrmManager.getRepository<CalendarChannelEventAssociationWorkspaceEntity>(
+              this.workspaceOrmManager.getRepositoryWithoutPermissionChecks<CalendarChannelEventAssociationWorkspaceEntity>(
                 'calendarChannelEventAssociation',
-                { shouldBypassPermissionChecks: true },
               );
 
             const associationsToDelete =

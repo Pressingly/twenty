@@ -2,7 +2,7 @@ import { styled } from '@linaria/react';
 import { useLingui } from '@lingui/react/macro';
 import { isDefined } from 'twenty-shared/utils';
 import { ListItem } from 'twenty-ui/primitives/navigation';
-import { useIcons } from 'twenty-ui/icon';
+import { useIcons } from 'twenty-ui/icon/provider';
 import { themeCssVariables } from 'twenty-ui/theme';
 
 import { SettingsValidationRuleHelperDetails } from '@/validation-rules/components/SettingsValidationRuleHelperDetails';
@@ -41,6 +41,7 @@ type SettingsValidationRuleHelperPanelProps = {
   highlightedIndex: number;
   isFocused: boolean;
   editorFields: ValidationRuleEditorField[];
+  shouldShowValidationRuleGuidance: boolean;
   onHighlight: (index: number) => void;
   onSelect: (item: ValidationRuleHelperItem) => void;
 };
@@ -50,6 +51,7 @@ export const SettingsValidationRuleHelperPanel = ({
   highlightedIndex,
   isFocused,
   editorFields,
+  shouldShowValidationRuleGuidance,
   onHighlight,
   onSelect,
 }: SettingsValidationRuleHelperPanelProps) => {
@@ -97,6 +99,7 @@ export const SettingsValidationRuleHelperPanel = ({
         <SettingsValidationRuleHelperDetails
           item={highlightedItem}
           editorFields={editorFields}
+          shouldShowValidationRuleGuidance={shouldShowValidationRuleGuidance}
         />
       ) : (
         <div />

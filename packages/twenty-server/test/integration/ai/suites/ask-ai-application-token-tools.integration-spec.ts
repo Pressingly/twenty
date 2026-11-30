@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import gql from 'graphql-tag';
+import { AGENT_CHAT_OBJECT_PERMISSIONS } from 'test/integration/constants/agent-chat-object-permissions.constant';
 import { TEST_AI_MODEL_ID } from 'test/integration/constants/test-ai-model-ids.constants';
 import { findWorkspaceCustomApplicationId } from 'test/integration/metadata/suites/application-default-role/utils/find-application-default-role.util';
 import { cleanupApplicationAndAppRegistration } from 'test/integration/metadata/suites/application/utils/cleanup-application-and-app-registration.util';
@@ -16,10 +17,7 @@ import { getAppProviderByClassName } from 'test/integration/utils/get-app-provid
 import { createScriptedLanguageModel } from 'test/utils/create-scripted-language-model.util';
 import { SystemPermissionFlag } from 'twenty-shared/constants';
 
-import {
-  type AiModelRegistryService,
-  type RegisteredAiModel,
-} from 'src/engine/metadata-modules/ai/ai-models/services/ai-model-registry.service';
+import { type AiModelRegistryService } from 'src/engine/metadata-modules/ai/ai-models/services/ai-model-registry.service';
 
 const WORKFLOW_TOOL_NAME = 'list_workflows';
 const CHAT_TURN_TIMEOUT_MS = 60_000;
@@ -60,7 +58,7 @@ const mockAnsweringModel = (): string[] => {
     modelId: TEST_AI_MODEL_ID,
     sdkPackage: '@ai-sdk/openai',
     model,
-  } as unknown as RegisteredAiModel);
+  });
   jest
     .spyOn(aiModelRegistryService, 'getAvailableModels')
     .mockReturnValue([{ modelId: TEST_AI_MODEL_ID }] as never);
@@ -135,6 +133,7 @@ describe('Ask AI tools for an installed application acting for a user', () => {
         SystemPermissionFlag.AI,
         SystemPermissionFlag.WORKFLOWS,
       ],
+      objectPermissions: AGENT_CHAT_OBJECT_PERMISSIONS,
     });
 
     const { applicationAccessToken } =

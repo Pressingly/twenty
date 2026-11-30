@@ -16,7 +16,6 @@ import { useMouseDownNavigation } from '@/ui/navigation/hooks/useMouseDownNaviga
 import { useIsMobile } from 'twenty-ui/utilities';
 import { useSetAtomState } from '@/ui/utilities/state/jotai/hooks/useSetAtomState';
 import { styled } from '@linaria/react';
-import { t } from '@lingui/core/macro';
 import { useContext } from 'react';
 import { Link } from 'react-router-dom';
 import { isAbsoluteUrl, isDefined } from 'twenty-shared/utils';
@@ -29,6 +28,8 @@ import {
 } from 'twenty-ui/primitives/typography';
 import { MOBILE_VIEWPORT, useTheme, themeCssVariables } from 'twenty-ui/theme';
 import { openUrlInNewTab } from '~/utils/openUrlInNewTab';
+import { useLingui } from '@lingui/react/macro';
+
 const DEFAULT_INDENTATION_LEVEL = 1;
 const INTERACTIVE_OPTIONS_SELECTOR = doNotTranslate(
   'button, a, [role="button"]',
@@ -137,6 +138,7 @@ const StyledLabelParent = styled.div`
   align-items: center;
   display: flex;
   flex: 1 1 auto;
+  gap: ${themeCssVariables.spacing[1]};
   min-width: 0px;
   overflow: hidden;
   text-overflow: clip;
@@ -150,10 +152,7 @@ const StyledLabelParent = styled.div`
 const StyledItemLabel = styled.span<{ $isUnread: boolean }>`
   color: ${({ $isUnread }) =>
     $isUnread ? themeCssVariables.font.color.primary : 'inherit'};
-  font-weight: ${({ $isUnread }) =>
-    $isUnread
-      ? themeCssVariables.font.weight.semiBold
-      : themeCssVariables.font.weight.medium};
+  font-weight: ${themeCssVariables.font.weight.medium};
 `;
 
 const StyledItemSecondaryLabel = styled.span`
@@ -168,6 +167,11 @@ const StyledNavigationDrawerItemContainer = styled.div`
 
 const StyledSpacer = styled.span`
   flex-grow: 1;
+`;
+
+const StyledShortcutContainer = styled.span`
+  display: flex;
+  padding-right: ${themeCssVariables.spacing[1]};
 `;
 
 const StyledIcon = styled.div`
@@ -219,6 +223,7 @@ export const NavigationDrawerItem = ({
   className,
   label,
   secondaryLabel,
+  accessibleSecondaryLabel,
   indentationLevel = DEFAULT_INDENTATION_LEVEL,
   Icon,
   trailingIcon,
@@ -240,6 +245,7 @@ export const NavigationDrawerItem = ({
   variant = 'default',
   isUnread = false,
 }: NavigationDrawerItemProps) => {
+  const { t } = useLingui();
   const theme = useTheme();
   const accessibleKeyLabels = useShortcutAccessibleKeyLabels();
   const editingContent = useContext(NavigationDrawerItemEditingContext);
@@ -430,6 +436,12 @@ export const NavigationDrawerItem = ({
                           {secondaryLabel}
                         </StyledItemSecondaryLabel>
                       )}
+                      {isDefined(accessibleSecondaryLabel) && (
+                        <VisuallyHidden>
+                          {' · '}
+                          {accessibleSecondaryLabel}
+                        </VisuallyHidden>
+                      )}
                     </>
                   }
                   tooltipContent={
@@ -437,6 +449,7 @@ export const NavigationDrawerItem = ({
                   }
                 />
               )}
+              {isExpanded && trailingIcon}
             </StyledLabelParent>
 
             {showStyledSpacer && <StyledSpacer />}
@@ -455,11 +468,13 @@ export const NavigationDrawerItem = ({
 
             {isDefined(keyboardKeys) && (
               <NavigationDrawerAnimatedCollapseWrapper>
-                <Shortcut
-                  shortcut={keyboardKeys}
-                  sequenceJoinLabel={t`then`}
-                  accessibleKeyLabels={accessibleKeyLabels}
-                />
+                <StyledShortcutContainer>
+                  <Shortcut
+                    shortcut={keyboardKeys}
+                    sequenceJoinLabel={t`then`}
+                    accessibleKeyLabels={accessibleKeyLabels}
+                  />
+                </StyledShortcutContainer>
               </NavigationDrawerAnimatedCollapseWrapper>
             )}
 
@@ -508,12 +523,6 @@ export const NavigationDrawerItem = ({
                     {rightOptions}
                   </StyledRightOptionsVisbility>
                 </StyledRightOptionsContainer>
-              </NavigationDrawerAnimatedCollapseWrapper>
-            )}
-
-            {isDefined(trailingIcon) && (
-              <NavigationDrawerAnimatedCollapseWrapper>
-                {trailingIcon}
               </NavigationDrawerAnimatedCollapseWrapper>
             )}
           </StyledItemElementsContainer>

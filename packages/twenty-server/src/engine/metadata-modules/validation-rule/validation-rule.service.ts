@@ -12,13 +12,15 @@ import { findFlatEntityByIdInFlatEntityMaps } from 'src/engine/metadata-modules/
 import { findFlatEntityByIdInFlatEntityMapsOrThrow } from 'src/engine/metadata-modules/flat-entity/utils/find-flat-entity-by-id-in-flat-entity-maps-or-throw.util';
 import { type FlatValidationRule } from 'src/engine/metadata-modules/flat-validation-rule/types/flat-validation-rule.type';
 import { fromCreateValidationRuleInputToFlatValidationRuleToCreate } from 'src/engine/metadata-modules/flat-validation-rule/utils/from-create-validation-rule-input-to-flat-validation-rule-to-create.util';
+import { computeFlatFieldMetadataRelatedFlatFieldMetadata } from 'src/engine/metadata-modules/flat-field-metadata/utils/compute-flat-field-metadata-related-flat-field-metadata.util';
 import { fromFlatValidationRuleToValidationRuleDto } from 'src/engine/metadata-modules/flat-validation-rule/utils/from-flat-validation-rule-to-validation-rule-dto.util';
 import { fromUpdateValidationRuleInputToFlatValidationRuleToUpdate } from 'src/engine/metadata-modules/flat-validation-rule/utils/from-update-validation-rule-input-to-flat-validation-rule-to-update.util';
 import { type CreateValidationRuleInput } from 'src/engine/metadata-modules/validation-rule/dtos/create-validation-rule.input';
 import { type UpdateValidationRuleInput } from 'src/engine/metadata-modules/validation-rule/dtos/update-validation-rule.input';
 import { type ValidationRuleDTO } from 'src/engine/metadata-modules/validation-rule/dtos/validation-rule.dto';
-import { compileValidationRuleExpressionOrThrow } from 'src/engine/metadata-modules/validation-rule/utils/compile-validation-rule-expression-or-throw.util';
-import { computeValidationRuleBindings } from 'src/engine/metadata-modules/validation-rule/utils/compute-validation-rule-bindings.util';
+import { compileValidationRuleTreeOrThrow } from 'src/engine/metadata-modules/validation-rule/utils/compile-validation-rule-tree-or-throw.util';
+import { computeValidationRuleTree } from 'src/engine/metadata-modules/validation-rule/utils/compute-validation-rule-tree.util';
+import { findActiveFlatValidationRulesReadingField } from 'src/engine/metadata-modules/validation-rule/utils/find-active-flat-validation-rules-reading-field.util';
 import {
   ValidationRuleException,
   ValidationRuleExceptionCode,
@@ -111,14 +113,20 @@ export class ValidationRuleService {
     id: string;
     workspaceId: string;
   }): Promise<ValidationRuleDTO> {
-    const { flatValidationRuleMaps } = await this.getFlatMaps(workspaceId);
+    const {
+      flatValidationRuleMaps,
+      flatObjectMetadataMaps,
+      flatFieldMetadataMaps,
+    } = await this.getFlatMaps(workspaceId);
 
-    return fromFlatValidationRuleToValidationRuleDto(
-      findFlatEntityByIdInFlatEntityMapsOrThrow({
+    return fromFlatValidationRuleToValidationRuleDto({
+      flatValidationRule: findFlatEntityByIdInFlatEntityMapsOrThrow({
         flatEntityId: id,
         flatEntityMaps: flatValidationRuleMaps,
       }),
-    );
+      flatObjectMetadataMaps,
+      flatFieldMetadataMaps,
+    });
   }
 
   private async findExistingFlatValidationRuleOrThrow({
@@ -156,7 +164,11 @@ export class ValidationRuleService {
       return [];
     }
 
-    const { flatValidationRuleMaps } = await this.getFlatMaps(workspaceId);
+    const {
+      flatValidationRuleMaps,
+      flatObjectMetadataMaps,
+      flatFieldMetadataMaps,
+    } = await this.getFlatMaps(workspaceId);
 
     return Object.values(flatValidationRuleMaps.byUniversalIdentifier)
       .filter(isDefined)
@@ -169,7 +181,57 @@ export class ValidationRuleService {
           left.createdAt.localeCompare(right.createdAt) ||
           left.id.localeCompare(right.id),
       )
-      .map(fromFlatValidationRuleToValidationRuleDto);
+      .map((flatValidationRule) =>
+        fromFlatValidationRuleToValidationRuleDto({
+          flatValidationRule,
+          flatObjectMetadataMaps,
+          flatFieldMetadataMaps,
+        }),
+      );
+  }
+
+  async findActiveReadingField({
+    fieldMetadataId,
+    workspaceId,
+  }: {
+    fieldMetadataId: string;
+    workspaceId: string;
+  }): Promise<ValidationRuleDTO[]> {
+    if (!(await this.hasValidationRulesEntitlement(workspaceId))) {
+      return [];
+    }
+
+    const {
+      flatValidationRuleMaps,
+      flatFieldMetadataMaps,
+      flatObjectMetadataMaps,
+    } = await this.getFlatMaps(workspaceId);
+    const flatFieldMetadata = findFlatEntityByIdInFlatEntityMapsOrThrow({
+      flatEntityId: fieldMetadataId,
+      flatEntityMaps: flatFieldMetadataMaps,
+    });
+    const flatObjectMetadata = findFlatEntityByIdInFlatEntityMapsOrThrow({
+      flatEntityId: flatFieldMetadata.objectMetadataId,
+      flatEntityMaps: flatObjectMetadataMaps,
+    });
+
+    return findActiveFlatValidationRulesReadingField({
+      fieldUniversalIdentifiers: [
+        flatFieldMetadata,
+        ...computeFlatFieldMetadataRelatedFlatFieldMetadata({
+          flatFieldMetadata,
+          flatObjectMetadata,
+          flatFieldMetadataMaps,
+        }),
+      ].map(({ universalIdentifier }) => universalIdentifier),
+      flatValidationRuleMaps,
+    }).map((flatValidationRule) =>
+      fromFlatValidationRuleToValidationRuleDto({
+        flatValidationRule,
+        flatObjectMetadataMaps,
+        flatFieldMetadataMaps,
+      }),
+    );
   }
 
   async validateExpressionOrThrow({
@@ -186,8 +248,9 @@ export class ValidationRuleService {
     const { flatObjectMetadataMaps, flatFieldMetadataMaps } =
       await this.getFlatMaps(workspaceId);
 
-    compileValidationRuleExpressionOrThrow({
+    compileValidationRuleTreeOrThrow({
       expression,
+      isActive: true,
       objectMetadataId,
       flatObjectMetadataMaps,
       flatFieldMetadataMaps,
@@ -211,7 +274,7 @@ export class ValidationRuleService {
         { workspaceId },
       );
 
-    const bindings = computeValidationRuleBindings({
+    const tree = computeValidationRuleTree({
       expression: input.expression,
       isActive: input.isActive ?? true,
       objectMetadataId: input.objectMetadataId,
@@ -222,7 +285,7 @@ export class ValidationRuleService {
     const flatValidationRuleToCreate =
       fromCreateValidationRuleInputToFlatValidationRuleToCreate({
         createValidationRuleInput: input,
-        bindings,
+        tree,
         workspaceId,
         flatApplication: workspaceCustomFlatApplication,
         flatObjectMetadataMaps,
@@ -263,9 +326,8 @@ export class ValidationRuleService {
       workspaceId,
     });
 
-    const bindings = computeValidationRuleBindings({
-      expression:
-        input.update.expression ?? existingFlatValidationRule.expression,
+    const tree = computeValidationRuleTree({
+      expression: input.update.expression,
       isActive: input.update.isActive ?? existingFlatValidationRule.isActive,
       objectMetadataId: existingFlatValidationRule.objectMetadataId,
       existingFlatValidationRule,
@@ -277,7 +339,7 @@ export class ValidationRuleService {
       fromUpdateValidationRuleInputToFlatValidationRuleToUpdate({
         existingFlatValidationRule,
         update: input.update,
-        bindings,
+        tree,
         flatObjectMetadataMaps,
         flatFieldMetadataMaps,
       });
@@ -305,8 +367,10 @@ export class ValidationRuleService {
   }): Promise<ValidationRuleDTO> {
     await this.assertHasValidationRulesEntitlement(workspaceId);
 
-    const { existingFlatValidationRule } =
-      await this.findExistingFlatValidationRuleOrThrow({ id, workspaceId });
+    const {
+      existingFlatValidationRule,
+      flatMaps: { flatObjectMetadataMaps, flatFieldMetadataMaps },
+    } = await this.findExistingFlatValidationRuleOrThrow({ id, workspaceId });
 
     await this.runValidationRuleMigration({
       workspaceId,
@@ -319,8 +383,10 @@ export class ValidationRuleService {
         'Multiple validation errors occurred while deleting validation rule',
     });
 
-    return fromFlatValidationRuleToValidationRuleDto(
-      existingFlatValidationRule,
-    );
+    return fromFlatValidationRuleToValidationRuleDto({
+      flatValidationRule: existingFlatValidationRule,
+      flatObjectMetadataMaps,
+      flatFieldMetadataMaps,
+    });
   }
 }

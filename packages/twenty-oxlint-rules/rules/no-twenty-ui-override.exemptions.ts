@@ -26,7 +26,7 @@ export const TWENTY_UI_OVERRIDE_EXEMPTIONS = [
   },
   {
     filePath:
-      'packages/twenty-front/src/modules/front-components/media-session/components/FrontComponentMediaSessionIndicator.tsx',
+      'packages/twenty-front/src/modules/media-access/components/MediaAccessIndicator.tsx',
     reason: 'Popover.Popup sized and spaced for the recording sessions list',
   },
   {
@@ -54,6 +54,11 @@ export const TWENTY_UI_OVERRIDE_EXEMPTIONS = [
       'packages/twenty-front/src/modules/navigation/components/MobileNavigationBar.tsx',
     reason:
       'IconButton sized as a 40px touch target with the current page fill',
+  },
+  {
+    filePath:
+      'packages/twenty-front/src/modules/navigation/components/MainNavigationDrawerEditButton.tsx',
+    reason: 'Customize button revealed only on drawer hover or keyboard focus',
   },
   {
     filePath:

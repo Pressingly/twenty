@@ -1,3 +1,4 @@
+import { AgentChatTurnCancellationReason } from 'src/engine/metadata-modules/ai/ai-chat/enums/agent-chat-turn-cancellation-reason.enum';
 import { isDefined } from 'twenty-shared/utils';
 
 import { type StepDebitResult } from 'src/engine/metadata-modules/ai/ai-billing/types/step-debit-result.type';
@@ -13,6 +14,7 @@ export const classifyAgentChatTurnOutcome = ({
   isAborted,
   isAwaitingUserAnswer,
   isSilent,
+  isToolsOnly = false,
   stopReason,
   isTextReplyRequired = true,
 }: {
@@ -20,6 +22,7 @@ export const classifyAgentChatTurnOutcome = ({
   isAborted: boolean;
   isAwaitingUserAnswer: boolean;
   isSilent: boolean;
+  isToolsOnly?: boolean;
   stopReason: StepDebitResult['stopReason'];
   isTextReplyRequired?: boolean;
 }): AgentChatTurnOutcome => {
@@ -29,7 +32,10 @@ export const classifyAgentChatTurnOutcome = ({
   }
 
   if (isAborted) {
-    return { kind: 'cancelled', reason: 'user_cancelled' };
+    return {
+      kind: 'cancelled',
+      reason: AgentChatTurnCancellationReason.USER_CANCELLED,
+    };
   }
 
   // a background run that ran out of credits fails, whatever it wrote before
@@ -50,12 +56,15 @@ export const classifyAgentChatTurnOutcome = ({
     return { kind: 'completed', outcome: 'answered' };
   }
 
-  return {
-    kind: 'failed',
-    failurePhase: isDefined(stopReason)
-      ? CREDITS_FAILURE_PHASE[stopReason]
-      : 'no_text',
-  };
+  if (isDefined(stopReason)) {
+    return { kind: 'failed', failurePhase: CREDITS_FAILURE_PHASE[stopReason] };
+  }
+
+  if (isToolsOnly) {
+    return { kind: 'completed', outcome: 'tools_only' };
+  }
+
+  return { kind: 'failed', failurePhase: 'no_text' };
 };
 
 // a lost stream claim overrides completion, but failures keep their phase so an out-of-credits turn
@@ -65,4 +74,4 @@ export const resolveSupersededTurnOutcome = (
 ): AgentChatTurnOutcome =>
   outcome.kind === 'failed'
     ? outcome
-    : { kind: 'cancelled', reason: 'superseded' };
+    : { kind: 'cancelled', reason: AgentChatTurnCancellationReason.SUPERSEDED };

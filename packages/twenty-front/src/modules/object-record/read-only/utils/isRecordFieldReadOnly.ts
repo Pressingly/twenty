@@ -5,7 +5,12 @@ import { getObjectPermissionsForObject } from '@/object-metadata/utils/getObject
 import { isOneToManyRelationFieldReadOnlyDueToTargetUpdatePermission } from '@/object-record/read-only/utils/isOneToManyRelationFieldReadOnlyDueToTargetUpdatePermission';
 import { type FieldDefinition } from '@/object-record/record-field/ui/types/FieldDefinition';
 import { type FieldMetadata } from '@/object-record/record-field/ui/types/FieldMetadata';
-import { isDefined } from 'twenty-shared/utils';
+import {
+  canAccessThroughAllRecordsOrRlsPermission,
+  canAccessThroughAllRecordsPermission,
+  canRlsRuleAccessOperation,
+  isDefined,
+} from 'twenty-shared/utils';
 
 type IsRecordFieldReadOnlyParams = {
   isRecordReadOnly: boolean;
@@ -32,11 +37,30 @@ export const isRecordFieldReadOnly = ({
   );
 
   if (
-    !objectPermissions.canUpdateObjectRecords ||
+    !canAccessThroughAllRecordsOrRlsPermission({
+      objectRecordsPermissions: objectPermissions,
+      operationType: 'update',
+    }) ||
     !getFieldPermissions({
       objectPermissions,
       fieldMetadataId: fieldMetadataItem.id,
     }).canUpdateField
+  ) {
+    return true;
+  }
+
+  if (
+    !canAccessThroughAllRecordsPermission({
+      objectRecordsPermissions: objectPermissions,
+      operationType: 'update',
+    }) &&
+    (objectPermissions.rowLevelRecordsPermissions ?? [])
+      .filter((rule) =>
+        canRlsRuleAccessOperation({ rule, operationType: 'update' }),
+      )
+      .every((rule) =>
+        (rule.uneditableFields ?? []).includes(fieldMetadataItem.id),
+      )
   ) {
     return true;
   }

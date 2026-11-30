@@ -16,7 +16,7 @@ import { findOneRoleByLabel } from 'test/integration/metadata/suites/role/utils/
 import { waitForAllJobsToFinish } from 'test/integration/utils/wait-for-all-jobs-to-finish.util';
 import { assertIsDefinedOrThrow } from 'twenty-shared/utils';
 
-import { PermissionsExceptionMessage } from 'src/engine/metadata-modules/permissions/permissions.exception';
+import { PermissionsExceptionMessage } from 'src/engine/permissions/permissions.exception';
 import { WORKSPACE_MEMBER_DATA_SEED_IDS } from 'src/engine/workspace-manager/dev-seeder/data/constants/workspace-member-data-seeds.constant';
 
 const client = request(`http://localhost:${APP_PORT}`);
@@ -212,5 +212,39 @@ describe('Timeline activity field permissions', () => {
     expect(JSON.stringify(response.body.data)).not.toContain(
       RESTRICTED_JOB_TITLE,
     );
+  });
+
+  it('should omit every field of a target object the role cannot read', async () => {
+    const { roleId: personDeniedRoleId } =
+      await createCustomRoleWithObjectPermissions({
+        label: 'TimelinePersonDeniedRole',
+        canReadPerson: false,
+      });
+
+    await updateWorkspaceMemberRole({
+      client,
+      roleId: personDeniedRoleId,
+      workspaceMemberId: WORKSPACE_MEMBER_DATA_SEED_IDS.JONY,
+    });
+
+    try {
+      const response = await makeGraphqlApiRequestWithMemberRole(
+        buildTimelineActivitiesOperation({ personId }),
+      );
+
+      const serializedData = JSON.stringify(response.body.data);
+
+      expect(response.body.errors).toBeUndefined();
+      expect(serializedData).not.toContain(READABLE_FIRST_NAME);
+      expect(serializedData).not.toContain(RESTRICTED_JOB_TITLE);
+    } finally {
+      await updateWorkspaceMemberRole({
+        client,
+        roleId: customRoleId,
+        workspaceMemberId: WORKSPACE_MEMBER_DATA_SEED_IDS.JONY,
+      });
+
+      await deleteRole(client, personDeniedRoleId);
+    }
   });
 });

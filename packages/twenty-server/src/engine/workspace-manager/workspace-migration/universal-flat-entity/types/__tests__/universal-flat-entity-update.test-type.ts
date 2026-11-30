@@ -15,12 +15,12 @@ type Assertions = [
       | 'defaultValue'
       | 'overrides'
       | 'options'
+      | 'formula'
       | 'isUnique'
       | 'isSearchable'
       | 'isAuditLogged'
       | 'isLabelSyncedWithName'
       | 'isUIEditable'
-      | 'writability'
       | 'disabledFieldPermissionActions'
       | 'isNullable'
       | 'universalSettings'
@@ -46,11 +46,7 @@ type Assertions = [
       | 'isSearchable'
       | 'isUIEditable'
       | 'isUICreatable'
-      | 'writability'
-      | 'readability'
-      | 'readabilityParentFieldUniversalIdentifiers'
       | 'disabledObjectPermissionActions'
-      | 'sharingReach'
     >
   >,
 ];
