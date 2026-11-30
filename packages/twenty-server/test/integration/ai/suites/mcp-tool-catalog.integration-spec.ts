@@ -365,7 +365,7 @@ describe('MCP tool catalog (integration)', () => {
         delete_workflow: true,
         create_draft_from_workflow_version: true,
         save_campaign: true,
-        send_email: false,
+        send_email: true,
         get_views: false,
       });
     });
