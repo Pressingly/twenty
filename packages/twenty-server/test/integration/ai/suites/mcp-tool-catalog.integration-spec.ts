@@ -12,7 +12,7 @@ const baseUrl = `http://localhost:${APP_PORT}`;
 
 const META_MODE_PATH = '/mcp?mode=meta';
 
-const GENERIC_MODE_PATH = '/mcp';
+const GENERIC_MODE_PATH = '/mcp?mode=generic';
 
 const DIRECT_MODE_PATH = '/mcp?mode=direct';
 
@@ -306,7 +306,7 @@ describe('MCP tool catalog (integration)', () => {
     });
   });
 
-  describe('generic mode (default)', () => {
+  describe('generic mode', () => {
     it('should list record tools and every workspace-independent tool, without per-object tools or meta-tools', async () => {
       const toolNames = (
         await listMcpTools(adminApiKeyToken, GENERIC_MODE_PATH)
@@ -599,6 +599,14 @@ describe('MCP tool catalog (integration)', () => {
         openWorldHint: true,
         destructiveHint: true,
       });
+    });
+
+    it('should serve the meta-tools on /mcp without a mode', async () => {
+      const toolNames = (await listMcpTools(adminApiKeyToken, '/mcp')).map(
+        (tool) => tool.name,
+      );
+
+      expect([...toolNames].sort()).toEqual(META_MODE_TOOL_NAMES);
     });
 
     it('should keep ?mode=meta on the meta-tools', async () => {
