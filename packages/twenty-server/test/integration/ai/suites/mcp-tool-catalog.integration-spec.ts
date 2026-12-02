@@ -601,6 +601,14 @@ describe('MCP tool catalog (integration)', () => {
       });
     });
 
+    it('should serve the meta-tools on /mcp without a mode', async () => {
+      const toolNames = (await listMcpTools(adminApiKeyToken, '/mcp')).map(
+        (tool) => tool.name,
+      );
+
+      expect([...toolNames].sort()).toEqual(META_MODE_TOOL_NAMES);
+    });
+
     it('should keep ?mode=meta on the meta-tools', async () => {
       const toolNames = (
         await listMcpTools(adminApiKeyToken, META_MODE_PATH)
