@@ -84,6 +84,15 @@ const buildService = (overrides?: {
       .fn()
       .mockResolvedValue(undefined),
   };
+  const inboxChannelMetadataService = {
+    ensureChannelViewsExist: jest.fn().mockResolvedValue(undefined),
+  };
+  const channelVisibilityRoleWideAccessRevokeService = {
+    revokeRoleWideAccess: jest.fn().mockResolvedValue(undefined),
+  };
+  const inboxRoleWideAccessService = {
+    revokeOrThrow: jest.fn().mockResolvedValue(undefined),
+  };
 
   const service = new SmbWorkspaceActivationService(
     workspaceRepository as any,
@@ -99,6 +108,9 @@ const buildService = (overrides?: {
     twentyConfigService as any,
     preInstalledAppsService as any,
     sdkClientGenerationService as any,
+    inboxChannelMetadataService as any,
+    channelVisibilityRoleWideAccessRevokeService as any,
+    inboxRoleWideAccessService as any,
   );
 
   return {
@@ -110,8 +122,23 @@ const buildService = (overrides?: {
     featureFlagService,
     upgradeMigrationService,
     sdkClientGenerationService,
+    inboxChannelMetadataService,
+    channelVisibilityRoleWideAccessRevokeService,
+    inboxRoleWideAccessService,
   };
 };
+
+const updatesCarryingDefaultRoleId = ({
+  workspaceRepository,
+  entityManager,
+}: {
+  workspaceRepository: { update: jest.Mock };
+  entityManager: { update: jest.Mock };
+}) =>
+  [
+    ...workspaceRepository.update.mock.calls.map(([, values]) => values),
+    ...entityManager.update.mock.calls.map(([, , values]) => values),
+  ].filter((values) => 'defaultRoleId' in values);
 
 describe('SmbWorkspaceActivationService', () => {
   it('syncs the standard application, sets roles and flags, then activates', async () => {
@@ -202,6 +229,87 @@ describe('SmbWorkspaceActivationService', () => {
       defaultRoleId: 'existing-member-role',
     });
   });
+
+  it('revokes role-wide channel and inbox access after the roles exist and before activation', async () => {
+    const {
+      service,
+      workspaceRepository,
+      workspaceActivationRoleService,
+      featureFlagService,
+      inboxChannelMetadataService,
+      channelVisibilityRoleWideAccessRevokeService,
+      inboxRoleWideAccessService,
+      twentyStandardApplicationService,
+    } = buildService();
+
+    await service.activate(WORKSPACE_ID);
+
+    expect(
+      inboxChannelMetadataService.ensureChannelViewsExist,
+    ).toHaveBeenCalledWith(WORKSPACE_ID);
+    expect(
+      channelVisibilityRoleWideAccessRevokeService.revokeRoleWideAccess,
+    ).toHaveBeenCalledWith({ workspaceId: WORKSPACE_ID });
+    expect(inboxRoleWideAccessService.revokeOrThrow).toHaveBeenCalledWith({
+      workspaceId: WORKSPACE_ID,
+      isDryRun: false,
+    });
+
+    const callOrder = [
+      twentyStandardApplicationService.synchronizeTwentyStandardApplicationOrThrow,
+      inboxChannelMetadataService.ensureChannelViewsExist,
+      workspaceActivationRoleService.createMemberRoleOrThrow,
+      featureFlagService.enableFeatureFlags,
+      channelVisibilityRoleWideAccessRevokeService.revokeRoleWideAccess,
+      inboxRoleWideAccessService.revokeOrThrow,
+    ].map((mock) => mock.mock.invocationCallOrder[0]);
+    const defaultRoleWriteOrder =
+      workspaceRepository.update.mock.invocationCallOrder[
+        workspaceRepository.update.mock.calls.findIndex(
+          ([, values]) => 'defaultRoleId' in values,
+        )
+      ];
+
+    expect(callOrder).toEqual(callOrder.toSorted((a, b) => a - b));
+    expect(defaultRoleWriteOrder).toBeGreaterThan(callOrder.at(-1) ?? 0);
+  });
+
+  it('ensures the channel views when resuming over existing standard objects', async () => {
+    const { service, inboxChannelMetadataService } = buildService({
+      hasStandardObjects: true,
+    });
+
+    await service.activate(WORKSPACE_ID);
+
+    expect(
+      inboxChannelMetadataService.ensureChannelViewsExist,
+    ).toHaveBeenCalledWith(WORKSPACE_ID);
+  });
+
+  it.each([
+    ['enabling the feature flags', 'featureFlagService', 'enableFeatureFlags'],
+    [
+      'revoking channel access',
+      'channelVisibilityRoleWideAccessRevokeService',
+      'revokeRoleWideAccess',
+    ],
+    ['revoking inbox access', 'inboxRoleWideAccessService', 'revokeOrThrow'],
+  ] as const)(
+    'never writes the default role when %s fails',
+    async (_step, serviceName, methodName) => {
+      const built = buildService();
+      const failingMethod = (
+        built[serviceName] as unknown as Record<string, jest.Mock>
+      )[methodName];
+
+      failingMethod.mockRejectedValueOnce(new Error('step failed'));
+
+      await expect(built.service.activate(WORKSPACE_ID)).rejects.toThrow(
+        'step failed',
+      );
+      expect(updatesCarryingDefaultRoleId(built)).toEqual([]);
+    },
+  );
 
   it('fails without recording the upgrade cursor when the claim was lost', async () => {
     const { service, upgradeMigrationService } = buildService({

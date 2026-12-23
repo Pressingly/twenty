@@ -16,8 +16,11 @@ import { UpgradeMigrationService } from 'src/engine/core-modules/upgrade/service
 import { UpgradeSequenceReaderService } from 'src/engine/core-modules/upgrade/services/upgrade-sequence-reader.service';
 import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
 import { ObjectMetadataEntity } from 'src/engine/metadata-modules/object-metadata/object-metadata.entity';
+import { InboxChannelMetadataService } from 'src/engine/metadata-modules/inbox-channel/services/inbox-channel-metadata.service';
 import { RoleEntity } from 'src/engine/metadata-modules/role/role.entity';
 import { WorkspaceActivationRoleService } from 'src/engine/metadata-modules/role/services/workspace-activation-role.service';
+import { ChannelVisibilityRoleWideAccessRevokeService } from 'src/engine/permissions/channel-visibility/services/channel-visibility-role-wide-access-revoke.service';
+import { InboxRoleWideAccessService } from 'src/engine/permissions/inbox-thread-access/services/inbox-role-wide-access.service';
 import { InjectWorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/inject-workspace-scoped-repository.decorator';
 import { WorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/workspace-scoped-repository';
 import { WorkspaceSchemaService } from 'src/engine/workspace-datasource/workspace-schema.service';
@@ -48,6 +51,9 @@ export class SmbWorkspaceActivationService {
     private readonly twentyConfigService: TwentyConfigService,
     private readonly preInstalledAppsService: PreInstalledAppsService,
     private readonly sdkClientGenerationService: SdkClientGenerationService,
+    private readonly inboxChannelMetadataService: InboxChannelMetadataService,
+    private readonly channelVisibilityRoleWideAccessRevokeService: ChannelVisibilityRoleWideAccessRevokeService,
+    private readonly inboxRoleWideAccessService: InboxRoleWideAccessService,
   ) {}
 
   async activate(workspaceId: string): Promise<void> {
@@ -70,6 +76,8 @@ export class SmbWorkspaceActivationService {
       twentyStandardFlatApplication,
     );
 
+    await this.inboxChannelMetadataService.ensureChannelViewsExist(workspaceId);
+
     await this.workspaceActivationRoleService.findOrCreateCustomApplicationGrantedRoleOrThrow(
       { workspaceId, workspaceCustomFlatApplication },
     );
@@ -84,14 +92,16 @@ export class SmbWorkspaceActivationService {
       workspaceCustomFlatApplication,
     );
 
-    await this.workspaceRepository.update(workspaceId, {
-      defaultRoleId: memberRoleId,
-    });
-
     await this.featureFlagService.enableFeatureFlags(
       [...SMB_WORKSPACE_FEATURE_FLAGS],
       workspaceId,
     );
+
+    await this.revokeRoleWideChannelAndInboxAccess(workspaceId);
+
+    await this.workspaceRepository.update(workspaceId, {
+      defaultRoleId: memberRoleId,
+    });
 
     await this.markActiveWithInitialUpgradeCursor(workspaceId);
 
@@ -140,6 +150,18 @@ export class SmbWorkspaceActivationService {
       });
 
     return memberRole.id;
+  }
+
+  private async revokeRoleWideChannelAndInboxAccess(
+    workspaceId: string,
+  ): Promise<void> {
+    await this.channelVisibilityRoleWideAccessRevokeService.revokeRoleWideAccess(
+      { workspaceId },
+    );
+    await this.inboxRoleWideAccessService.revokeOrThrow({
+      workspaceId,
+      isDryRun: false,
+    });
   }
 
   private async markActiveWithInitialUpgradeCursor(
