@@ -2,6 +2,7 @@ import { useLingui } from '@lingui/react/macro';
 import { isNonEmptyString } from '@sniptt/guards';
 import { useIcons } from 'twenty-ui/icon/provider';
 
+import { useIsSsoEnabled } from '@/auth/hooks/useIsSsoEnabled';
 import { isDDLLockedState } from '@/client-config/states/isDDLLockedState';
 import { useFilteredObjectMetadataItems } from '@/object-metadata/hooks/useFilteredObjectMetadataItems';
 import { SETTINGS_DATA_MODEL_PAGE } from '@/settings/data-model/constants/SettingsDataModelPage';
@@ -9,6 +10,7 @@ import { useSettingsNavigationItems } from '@/settings/hooks/useSettingsNavigati
 import { useSettingsRequiredAccess } from '@/settings/hooks/useSettingsRequiredAccess';
 import { SETTINGS_SEARCH_MAX_COMMAND_MENU_RESULTS } from '@/settings/search/constants/SettingsSearchMaxCommandMenuResults';
 import { SETTINGS_SEARCH_PAGE_DEFINITIONS } from '@/settings/search/constants/SettingsSearchPageDefinitions';
+import { SETTINGS_SEARCH_SSO_HIDDEN_LINKS } from '@/settings/search/constants/SettingsSearchSsoHiddenLinks';
 import { type SettingsSearchEntry } from '@/settings/search/types/SettingsSearchEntry';
 import { buildSettingsObjectSearchEntries } from '@/settings/search/utils/buildSettingsObjectSearchEntries';
 import { buildSettingsSearchEntries } from '@/settings/search/utils/buildSettingsSearchEntries';
@@ -31,6 +33,7 @@ export const useSettingsSearchCommandMenuEntries = ({
     useFilteredObjectMetadataItems();
   const { getIcon } = useIcons();
   const isDDLLocked = useAtomStateValue(isDDLLockedState);
+  const isSsoEnabled = useIsSsoEnabled();
 
   if (!isNonEmptyString(search.trim())) {
     return [];
@@ -66,7 +69,11 @@ export const useSettingsSearchCommandMenuEntries = ({
           getIcon,
         })
       : []),
-  ].filter(({ link }) => !excludedLinks.includes(link));
+  ].filter(
+    ({ link }) =>
+      !excludedLinks.includes(link) &&
+      !(isSsoEnabled && SETTINGS_SEARCH_SSO_HIDDEN_LINKS.includes(link)),
+  );
 
   const entriesWithSearchableRoot = entries.map((entry) => ({
     ...entry,
