@@ -15,6 +15,7 @@ import { getSmbWorkspaceSubdomain } from 'src/engine/core-modules/twenty-config/
 import { UserWorkspaceService } from 'src/engine/core-modules/user-workspace/user-workspace.service';
 import { UserEntity } from 'src/engine/core-modules/user/user.entity';
 import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
+import { isSmbWorkspaceActivationUnfinished } from 'src/engine/workspace-manager/smb-workspace-bootstrap/utils/is-smb-workspace-activation-unfinished.util';
 
 export type SsoProvisionResult = {
   user: UserEntity;
@@ -67,6 +68,18 @@ export class SsoUserProvisioningService {
       );
       throw new AuthException(
         'SSO workspace not provisioned',
+        AuthExceptionCode.INTERNAL_SERVER_ERROR,
+      );
+    }
+
+    // A member of an unfinished workspace could call activateWorkspace and
+    // be granted Admin, so nobody joins before the bootstrap completes.
+    if (isSmbWorkspaceActivationUnfinished(workspace)) {
+      this.logger.error(
+        `SSO landing workspace (subdomain="${subdomain}") is ${workspace.activationStatus}; re-run workspace:bootstrap-smb to finish it.`,
+      );
+      throw new AuthException(
+        'SSO workspace activation not finished',
         AuthExceptionCode.INTERNAL_SERVER_ERROR,
       );
     }
