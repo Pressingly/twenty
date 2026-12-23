@@ -113,7 +113,7 @@ export class SmbWorkspaceActivationService {
     }
 
     await this.twentyStandardApplicationService.synchronizeTwentyStandardApplicationOrThrow(
-      { workspaceId },
+      { workspaceId, shouldDeferActions: false },
     );
   }
 
