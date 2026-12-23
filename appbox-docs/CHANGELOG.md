@@ -15,8 +15,8 @@ Sections: Added, Changed, Fixed, Behaviour changes (anything an MCP client, gate
 
 ### Fixed
 
-- SMB activation now runs upstream's channel and inbox role-wide revokes, so a Member can no longer read other users' AI chats, messages or calendar records on a freshly bootstrapped tenant.
-- SSO provisioning refuses sign-in while SMB activation is unfinished, and the default role is written together with ACTIVE, so a half-built workspace can't be claimed as Admin.
+- SMB activation runs the same channel and inbox access setup as upstream workspace creation.
+- SSO provisioning waits for SMB activation to finish, and the default role is written together with ACTIVE.
 
 - `/mcp` without a `mode` parameter serves `mode=meta` again (FOSS-871). Upstream twentyhq/twenty#30308 (in twenty/v2.65.1, on Moneta prod since v26.11.3) made `generic` the default. Generic lists the record tools (`find_records`, `upsert_records`, ...) plus the metadata and action tools, about 106 in all, and no longer lists `get_tool_catalog`, `learn_tools` or `execute_tool`. That broke clients written for `learn_tools` + `execute_tool`, including the Askii Twenty SOP.
 - Reverse impact: clients that adopted the generic record tools on v26.11.3 now get `Unknown tool: find_records` on plain `/mcp`. They must reconnect (claude.ai connectors pick up the meta tools on reconnect or in a new conversation) or switch their URL to `/mcp?mode=generic`.
