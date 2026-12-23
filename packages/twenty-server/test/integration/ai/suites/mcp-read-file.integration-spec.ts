@@ -26,7 +26,7 @@ const readFileThroughMcp = async (
   toolArguments: Record<string, unknown>,
 ): Promise<McpCallResult> => {
   const response = await request(`http://localhost:${APP_PORT}`)
-    .post('/mcp')
+    .post('/mcp?mode=generic')
     .set('Authorization', `Bearer ${API_KEY_ACCESS_TOKEN}`)
     .set('Content-Type', 'application/json')
     .set('Accept', 'application/json')

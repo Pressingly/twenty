@@ -33,7 +33,7 @@ const callMcpTool = async ({
   token,
   toolName,
   toolArguments,
-  path = '/mcp',
+  path = '/mcp?mode=generic',
 }: {
   token: string;
   toolName: string;
