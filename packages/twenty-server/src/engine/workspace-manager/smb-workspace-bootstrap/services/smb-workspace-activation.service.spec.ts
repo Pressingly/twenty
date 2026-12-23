@@ -271,7 +271,7 @@ describe('SmbWorkspaceActivationService', () => {
       entityManager.update,
     ].map((mock) => mock.mock.invocationCallOrder[0]);
 
-    expect(callOrder).toEqual(callOrder.toSorted((a, b) => a - b));
+    expect(callOrder).toEqual([...callOrder].sort((a, b) => a - b));
   });
 
   it('ensures the channel views when resuming over existing standard objects', async () => {
