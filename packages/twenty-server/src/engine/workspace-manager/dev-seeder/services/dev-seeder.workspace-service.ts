@@ -27,6 +27,7 @@ import { InboxChannelMetadataService } from 'src/engine/metadata-modules/inbox-c
 import { ObjectMetadataEntity } from 'src/engine/metadata-modules/object-metadata/object-metadata.entity';
 import { NavigationMenuItemEntity } from 'src/engine/metadata-modules/navigation-menu-item/entities/navigation-menu-item.entity';
 import { RoleEntity } from 'src/engine/metadata-modules/role/role.entity';
+import { WorkspaceActivationRoleService } from 'src/engine/metadata-modules/role/services/workspace-activation-role.service';
 import { ViewEntity } from 'src/engine/metadata-modules/view/entities/view.entity';
 import { WorkspaceCacheStorageService } from 'src/engine/workspace-cache-storage/workspace-cache-storage.service';
 import { WorkspaceCacheService } from 'src/engine/workspace-cache/services/workspace-cache.service';
@@ -91,6 +92,7 @@ export class DevSeederWorkspaceService {
     private readonly workspaceMigrationValidateBuildAndRunService: WorkspaceMigrationValidateBuildAndRunService,
     private readonly prefillFrontComponentService: PrefillFrontComponentService,
     private readonly secretEncryptionService: SecretEncryptionService,
+    private readonly workspaceActivationRoleService: WorkspaceActivationRoleService,
     @InjectDataSource()
     private readonly coreDataSource: DataSource,
     @InjectRepository(WorkspaceEntity)
@@ -186,6 +188,10 @@ export class DevSeederWorkspaceService {
     // The first SSO user provisioned via ForwardAuth picks up the member role
     // from defaultRoleId on sign-in.
     if (isSmbBundleDeployment(this.twentyConfigService)) {
+      await this.workspaceActivationRoleService.findOrCreateAdminRoleOrThrow({
+        workspaceId,
+        workspaceCustomFlatApplication,
+      });
       await this.devSeederPermissionsService.initMinimalPermissionsAndActivateWorkspace(
         {
           workspaceId,
