@@ -129,7 +129,6 @@ const renderHooks = () => {
   return { result };
 };
 
-// jsdom locks window.location.assign, so spy on the implementation behind it.
 describe('useAuth', () => {
   beforeEach(() => {
     jest.clearAllMocks();
