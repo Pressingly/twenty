@@ -12,10 +12,10 @@ import { getSmbWorkspaceSubdomain } from 'src/engine/core-modules/twenty-config/
 import { UserWorkspaceService } from 'src/engine/core-modules/user-workspace/user-workspace.service';
 import { UserEntity } from 'src/engine/core-modules/user/user.entity';
 import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
+import { ADMIN_ROLE_UNIVERSAL_IDENTIFIER } from 'src/engine/metadata-modules/role/constants/admin-role-universal-identifier.constant';
 import { RoleEntity } from 'src/engine/metadata-modules/role/role.entity';
 import { InjectWorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/inject-workspace-scoped-repository.decorator';
 import { WorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/workspace-scoped-repository';
-import { STANDARD_ROLE } from 'src/engine/workspace-manager/twenty-standard-application/constants/standard-role.constant';
 
 type BootstrapSsoAdminOptions = {
   email: string;
@@ -28,7 +28,7 @@ type BootstrapSsoAdminOptions = {
 // auto-provisioned as Member through the workspace's defaultRoleId.
 //
 // Run after `workspace:bootstrap-smb`, which creates the SMB workspace and
-// its standard roles. Both steps are idempotent on re-runs.
+// its roles. Both steps are idempotent on re-runs.
 @Command({
   name: 'workspace:bootstrap-sso-admin',
   description:
@@ -91,13 +91,13 @@ export class BootstrapSsoAdminCommand extends CommandRunner {
 
     const adminRole = await this.roleRepository.findOne(workspace.id, {
       where: {
-        universalIdentifier: STANDARD_ROLE.admin.universalIdentifier,
+        universalIdentifier: ADMIN_ROLE_UNIVERSAL_IDENTIFIER,
       },
     });
 
     if (!adminRole) {
       throw new Error(
-        `Admin role missing in workspace "${subdomain}". Standard application sync must have been skipped.`,
+        `Admin role missing in workspace "${subdomain}". Workspace activation must have been skipped.`,
       );
     }
 

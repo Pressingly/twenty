@@ -1,3 +1,5 @@
+import { WorkspaceActivationStatus } from 'twenty-shared/workspace';
+
 import { AuthException } from 'src/engine/core-modules/auth/auth.exception';
 import { SsoUserProvisioningService } from 'src/engine/core-modules/auth/services/sso-user-provisioning.service';
 
@@ -18,6 +20,7 @@ const buildService = (overrides?: {
       overrides?.workspace ?? {
         id: 'workspace-id-1',
         subdomain: 'askii',
+        activationStatus: WorkspaceActivationStatus.ACTIVE,
       },
     ),
   };
@@ -95,6 +98,31 @@ describe('SsoUserProvisioningService', () => {
       'SSO workspace not provisioned',
     );
   });
+
+  it.each([
+    WorkspaceActivationStatus.PENDING_CREATION,
+    WorkspaceActivationStatus.ONGOING_CREATION,
+  ])(
+    'should refuse to provision anyone while the workspace is %s',
+    async (activationStatus) => {
+      const { service, userRepository, userWorkspaceService } = buildService({
+        workspace: {
+          id: 'workspace-id-1',
+          subdomain: 'askii',
+          activationStatus,
+        },
+      });
+
+      await expect(service.findOrProvision('user@askii.ai')).rejects.toThrow(
+        'SSO workspace activation not finished',
+      );
+      expect(userRepository.findOne).not.toHaveBeenCalled();
+      expect(userRepository.save).not.toHaveBeenCalled();
+      expect(
+        userWorkspaceService.addUserToWorkspaceIfUserNotInWorkspace,
+      ).not.toHaveBeenCalled();
+    },
+  );
 
   it('should create new user and add to workspace when user does not exist', async () => {
     const { service, userRepository, userWorkspaceService } = buildService();

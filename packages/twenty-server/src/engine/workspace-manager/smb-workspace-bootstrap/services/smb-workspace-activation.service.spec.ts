@@ -52,11 +52,14 @@ const buildService = (overrides?: {
       .fn()
       .mockResolvedValue(undefined),
   };
-  const roleService = {
-    createWorkspaceCustomApplicationRole: jest
+  const workspaceActivationRoleService = {
+    findOrCreateCustomApplicationGrantedRoleOrThrow: jest
       .fn()
-      .mockResolvedValue(undefined),
-    createMemberRole: jest.fn().mockResolvedValue({ id: 'new-member-role' }),
+      .mockResolvedValue('granted-role'),
+    findOrCreateAdminRoleOrThrow: jest.fn().mockResolvedValue('admin-role'),
+    createMemberRoleOrThrow: jest
+      .fn()
+      .mockResolvedValue({ id: 'new-member-role' }),
   };
   const featureFlagService = {
     enableFeatureFlags: jest.fn().mockResolvedValue(undefined),
@@ -81,6 +84,15 @@ const buildService = (overrides?: {
       .fn()
       .mockResolvedValue(undefined),
   };
+  const inboxChannelMetadataService = {
+    ensureChannelViewsExist: jest.fn().mockResolvedValue(undefined),
+  };
+  const channelVisibilityRoleWideAccessRevokeService = {
+    revokeRoleWideAccess: jest.fn().mockResolvedValue(undefined),
+  };
+  const inboxRoleWideAccessService = {
+    revokeOrThrow: jest.fn().mockResolvedValue(undefined),
+  };
 
   const service = new SmbWorkspaceActivationService(
     workspaceRepository as any,
@@ -89,13 +101,16 @@ const buildService = (overrides?: {
     applicationService as any,
     workspaceSchemaService as any,
     twentyStandardApplicationService as any,
-    roleService as any,
+    workspaceActivationRoleService as any,
     featureFlagService as any,
     upgradeMigrationService as any,
     upgradeSequenceReaderService as any,
     twentyConfigService as any,
     preInstalledAppsService as any,
     sdkClientGenerationService as any,
+    inboxChannelMetadataService as any,
+    channelVisibilityRoleWideAccessRevokeService as any,
+    inboxRoleWideAccessService as any,
   );
 
   return {
@@ -103,12 +118,27 @@ const buildService = (overrides?: {
     entityManager,
     workspaceRepository,
     twentyStandardApplicationService,
-    roleService,
+    workspaceActivationRoleService,
     featureFlagService,
     upgradeMigrationService,
     sdkClientGenerationService,
+    inboxChannelMetadataService,
+    channelVisibilityRoleWideAccessRevokeService,
+    inboxRoleWideAccessService,
   };
 };
+
+const updatesCarryingDefaultRoleId = ({
+  workspaceRepository,
+  entityManager,
+}: {
+  workspaceRepository: { update: jest.Mock };
+  entityManager: { update: jest.Mock };
+}) =>
+  [
+    ...workspaceRepository.update.mock.calls.map(([, values]) => values),
+    ...entityManager.update.mock.calls.map(([, , values]) => values),
+  ].filter((values) => 'defaultRoleId' in values);
 
 describe('SmbWorkspaceActivationService', () => {
   it('syncs the standard application, sets roles and flags, then activates', async () => {
@@ -117,7 +147,7 @@ describe('SmbWorkspaceActivationService', () => {
       entityManager,
       workspaceRepository,
       twentyStandardApplicationService,
-      roleService,
+      workspaceActivationRoleService,
       featureFlagService,
       upgradeMigrationService,
     } = buildService();
@@ -126,19 +156,29 @@ describe('SmbWorkspaceActivationService', () => {
 
     expect(
       twentyStandardApplicationService.synchronizeTwentyStandardApplicationOrThrow,
-    ).toHaveBeenCalledWith({ workspaceId: WORKSPACE_ID });
+    ).toHaveBeenCalledWith({
+      workspaceId: WORKSPACE_ID,
+      shouldDeferActions: false,
+    });
     expect(
       twentyStandardApplicationService.completeTwentyStandardApplicationSetupOrThrow,
     ).not.toHaveBeenCalled();
     expect(
-      roleService.createWorkspaceCustomApplicationRole,
+      workspaceActivationRoleService.findOrCreateCustomApplicationGrantedRoleOrThrow,
     ).toHaveBeenCalledWith({
       workspaceId: WORKSPACE_ID,
       workspaceCustomFlatApplication: CUSTOM_APPLICATION,
     });
-    expect(workspaceRepository.update).toHaveBeenCalledWith(WORKSPACE_ID, {
-      defaultRoleId: 'new-member-role',
+    expect(
+      workspaceActivationRoleService.findOrCreateAdminRoleOrThrow,
+    ).toHaveBeenCalledWith({
+      workspaceId: WORKSPACE_ID,
+      workspaceCustomFlatApplication: CUSTOM_APPLICATION,
     });
+    expect(workspaceRepository.update).not.toHaveBeenCalledWith(
+      WORKSPACE_ID,
+      expect.objectContaining({ defaultRoleId: expect.anything() }),
+    );
     expect(featureFlagService.enableFeatureFlags).toHaveBeenCalledWith(
       expect.arrayContaining(['IS_AI_CHAT_INBOX_ENABLED']),
       WORKSPACE_ID,
@@ -149,7 +189,10 @@ describe('SmbWorkspaceActivationService', () => {
         id: WORKSPACE_ID,
         activationStatus: WorkspaceActivationStatus.ONGOING_CREATION,
       },
-      { activationStatus: WorkspaceActivationStatus.ACTIVE },
+      {
+        activationStatus: WorkspaceActivationStatus.ACTIVE,
+        defaultRoleId: 'new-member-role',
+      },
     );
     expect(upgradeMigrationService.markAsWorkspaceInitial).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -176,17 +219,97 @@ describe('SmbWorkspaceActivationService', () => {
   });
 
   it('reuses an existing member role', async () => {
-    const { service, roleService, workspaceRepository } = buildService({
-      existingMemberRole: { id: 'existing-member-role' },
+    const { service, workspaceActivationRoleService, entityManager } =
+      buildService({
+        existingMemberRole: { id: 'existing-member-role' },
+      });
+
+    await service.activate(WORKSPACE_ID);
+
+    expect(
+      workspaceActivationRoleService.createMemberRoleOrThrow,
+    ).not.toHaveBeenCalled();
+    expect(entityManager.update).toHaveBeenCalledWith(
+      WorkspaceEntity,
+      expect.anything(),
+      expect.objectContaining({ defaultRoleId: 'existing-member-role' }),
+    );
+  });
+
+  it('revokes role-wide channel and inbox access after the roles exist and before activation', async () => {
+    const {
+      service,
+      entityManager,
+      workspaceActivationRoleService,
+      featureFlagService,
+      inboxChannelMetadataService,
+      channelVisibilityRoleWideAccessRevokeService,
+      inboxRoleWideAccessService,
+      twentyStandardApplicationService,
+    } = buildService();
+
+    await service.activate(WORKSPACE_ID);
+
+    expect(
+      inboxChannelMetadataService.ensureChannelViewsExist,
+    ).toHaveBeenCalledWith(WORKSPACE_ID);
+    expect(
+      channelVisibilityRoleWideAccessRevokeService.revokeRoleWideAccess,
+    ).toHaveBeenCalledWith({ workspaceId: WORKSPACE_ID });
+    expect(inboxRoleWideAccessService.revokeOrThrow).toHaveBeenCalledWith({
+      workspaceId: WORKSPACE_ID,
+      isDryRun: false,
+    });
+
+    const callOrder = [
+      twentyStandardApplicationService.synchronizeTwentyStandardApplicationOrThrow,
+      inboxChannelMetadataService.ensureChannelViewsExist,
+      workspaceActivationRoleService.createMemberRoleOrThrow,
+      featureFlagService.enableFeatureFlags,
+      channelVisibilityRoleWideAccessRevokeService.revokeRoleWideAccess,
+      inboxRoleWideAccessService.revokeOrThrow,
+      entityManager.update,
+    ].map((mock) => mock.mock.invocationCallOrder[0]);
+
+    expect(callOrder).toEqual([...callOrder].sort((a, b) => a - b));
+  });
+
+  it('ensures the channel views when resuming over existing standard objects', async () => {
+    const { service, inboxChannelMetadataService } = buildService({
+      hasStandardObjects: true,
     });
 
     await service.activate(WORKSPACE_ID);
 
-    expect(roleService.createMemberRole).not.toHaveBeenCalled();
-    expect(workspaceRepository.update).toHaveBeenCalledWith(WORKSPACE_ID, {
-      defaultRoleId: 'existing-member-role',
-    });
+    expect(
+      inboxChannelMetadataService.ensureChannelViewsExist,
+    ).toHaveBeenCalledWith(WORKSPACE_ID);
   });
+
+  it.each([
+    ['enabling the feature flags', 'featureFlagService', 'enableFeatureFlags'],
+    [
+      'revoking channel access',
+      'channelVisibilityRoleWideAccessRevokeService',
+      'revokeRoleWideAccess',
+    ],
+    ['revoking inbox access', 'inboxRoleWideAccessService', 'revokeOrThrow'],
+  ] as const)(
+    'never writes the default role when %s fails',
+    async (_step, serviceName, methodName) => {
+      const built = buildService();
+      const failingMethod = (
+        built[serviceName] as unknown as Record<string, jest.Mock>
+      )[methodName];
+
+      failingMethod.mockRejectedValueOnce(new Error('step failed'));
+
+      await expect(built.service.activate(WORKSPACE_ID)).rejects.toThrow(
+        'step failed',
+      );
+      expect(updatesCarryingDefaultRoleId(built)).toEqual([]);
+    },
+  );
 
   it('fails without recording the upgrade cursor when the claim was lost', async () => {
     const { service, upgradeMigrationService } = buildService({
