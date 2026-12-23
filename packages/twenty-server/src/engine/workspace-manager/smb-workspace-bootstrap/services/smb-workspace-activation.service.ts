@@ -17,7 +17,7 @@ import { UpgradeSequenceReaderService } from 'src/engine/core-modules/upgrade/se
 import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
 import { ObjectMetadataEntity } from 'src/engine/metadata-modules/object-metadata/object-metadata.entity';
 import { RoleEntity } from 'src/engine/metadata-modules/role/role.entity';
-import { RoleService } from 'src/engine/metadata-modules/role/role.service';
+import { WorkspaceActivationRoleService } from 'src/engine/metadata-modules/role/services/workspace-activation-role.service';
 import { InjectWorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/inject-workspace-scoped-repository.decorator';
 import { WorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/workspace-scoped-repository';
 import { WorkspaceSchemaService } from 'src/engine/workspace-datasource/workspace-schema.service';
@@ -41,7 +41,7 @@ export class SmbWorkspaceActivationService {
     private readonly applicationService: ApplicationService,
     private readonly workspaceSchemaService: WorkspaceSchemaService,
     private readonly twentyStandardApplicationService: TwentyStandardApplicationService,
-    private readonly roleService: RoleService,
+    private readonly workspaceActivationRoleService: WorkspaceActivationRoleService,
     private readonly featureFlagService: FeatureFlagService,
     private readonly upgradeMigrationService: UpgradeMigrationService,
     private readonly upgradeSequenceReaderService: UpgradeSequenceReaderService,
@@ -70,7 +70,11 @@ export class SmbWorkspaceActivationService {
       twentyStandardFlatApplication,
     );
 
-    await this.roleService.createWorkspaceCustomApplicationRole({
+    await this.workspaceActivationRoleService.findOrCreateCustomApplicationGrantedRoleOrThrow(
+      { workspaceId, workspaceCustomFlatApplication },
+    );
+
+    await this.workspaceActivationRoleService.findOrCreateAdminRoleOrThrow({
       workspaceId,
       workspaceCustomFlatApplication,
     });
@@ -129,10 +133,11 @@ export class SmbWorkspaceActivationService {
       return existingMemberRole.id;
     }
 
-    const memberRole = await this.roleService.createMemberRole({
-      workspaceId,
-      ownerFlatApplication: workspaceCustomFlatApplication,
-    });
+    const memberRole =
+      await this.workspaceActivationRoleService.createMemberRoleOrThrow({
+        workspaceId,
+        workspaceCustomFlatApplication,
+      });
 
     return memberRole.id;
   }
@@ -176,7 +181,7 @@ export class SmbWorkspaceActivationService {
 
   private async enqueueNonCriticalJobs(workspaceId: string): Promise<void> {
     const results = await Promise.allSettled([
-      this.preInstalledAppsService.enqueueInstallOnWorkspace(workspaceId),
+      this.preInstalledAppsService.enqueueInstallOnWorkspace({ workspaceId }),
       this.sdkClientGenerationService.enqueueSdkClientGenerationForWorkspace(
         workspaceId,
       ),

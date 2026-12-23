@@ -52,11 +52,14 @@ const buildService = (overrides?: {
       .fn()
       .mockResolvedValue(undefined),
   };
-  const roleService = {
-    createWorkspaceCustomApplicationRole: jest
+  const workspaceActivationRoleService = {
+    findOrCreateCustomApplicationGrantedRoleOrThrow: jest
       .fn()
-      .mockResolvedValue(undefined),
-    createMemberRole: jest.fn().mockResolvedValue({ id: 'new-member-role' }),
+      .mockResolvedValue('granted-role'),
+    findOrCreateAdminRoleOrThrow: jest.fn().mockResolvedValue('admin-role'),
+    createMemberRoleOrThrow: jest
+      .fn()
+      .mockResolvedValue({ id: 'new-member-role' }),
   };
   const featureFlagService = {
     enableFeatureFlags: jest.fn().mockResolvedValue(undefined),
@@ -89,7 +92,7 @@ const buildService = (overrides?: {
     applicationService as any,
     workspaceSchemaService as any,
     twentyStandardApplicationService as any,
-    roleService as any,
+    workspaceActivationRoleService as any,
     featureFlagService as any,
     upgradeMigrationService as any,
     upgradeSequenceReaderService as any,
@@ -103,7 +106,7 @@ const buildService = (overrides?: {
     entityManager,
     workspaceRepository,
     twentyStandardApplicationService,
-    roleService,
+    workspaceActivationRoleService,
     featureFlagService,
     upgradeMigrationService,
     sdkClientGenerationService,
@@ -117,7 +120,7 @@ describe('SmbWorkspaceActivationService', () => {
       entityManager,
       workspaceRepository,
       twentyStandardApplicationService,
-      roleService,
+      workspaceActivationRoleService,
       featureFlagService,
       upgradeMigrationService,
     } = buildService();
@@ -126,12 +129,21 @@ describe('SmbWorkspaceActivationService', () => {
 
     expect(
       twentyStandardApplicationService.synchronizeTwentyStandardApplicationOrThrow,
-    ).toHaveBeenCalledWith({ workspaceId: WORKSPACE_ID });
+    ).toHaveBeenCalledWith({
+      workspaceId: WORKSPACE_ID,
+      shouldDeferActions: false,
+    });
     expect(
       twentyStandardApplicationService.completeTwentyStandardApplicationSetupOrThrow,
     ).not.toHaveBeenCalled();
     expect(
-      roleService.createWorkspaceCustomApplicationRole,
+      workspaceActivationRoleService.findOrCreateCustomApplicationGrantedRoleOrThrow,
+    ).toHaveBeenCalledWith({
+      workspaceId: WORKSPACE_ID,
+      workspaceCustomFlatApplication: CUSTOM_APPLICATION,
+    });
+    expect(
+      workspaceActivationRoleService.findOrCreateAdminRoleOrThrow,
     ).toHaveBeenCalledWith({
       workspaceId: WORKSPACE_ID,
       workspaceCustomFlatApplication: CUSTOM_APPLICATION,
@@ -176,13 +188,16 @@ describe('SmbWorkspaceActivationService', () => {
   });
 
   it('reuses an existing member role', async () => {
-    const { service, roleService, workspaceRepository } = buildService({
-      existingMemberRole: { id: 'existing-member-role' },
-    });
+    const { service, workspaceActivationRoleService, workspaceRepository } =
+      buildService({
+        existingMemberRole: { id: 'existing-member-role' },
+      });
 
     await service.activate(WORKSPACE_ID);
 
-    expect(roleService.createMemberRole).not.toHaveBeenCalled();
+    expect(
+      workspaceActivationRoleService.createMemberRoleOrThrow,
+    ).not.toHaveBeenCalled();
     expect(workspaceRepository.update).toHaveBeenCalledWith(WORKSPACE_ID, {
       defaultRoleId: 'existing-member-role',
     });
