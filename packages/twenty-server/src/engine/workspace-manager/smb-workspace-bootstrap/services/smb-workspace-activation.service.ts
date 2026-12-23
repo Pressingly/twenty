@@ -163,8 +163,8 @@ export class SmbWorkspaceActivationService {
     });
   }
 
-  // activateWorkspace treats a set defaultRoleId as already built and grants
-  // Admin to its caller, so it must only appear together with ACTIVE.
+  // activateWorkspace skips buildWorkspace and its revokes once defaultRoleId is set,
+  // so it only appears together with ACTIVE; the SSO provisioning gate blocks Admin escalation.
   private async markActiveWithDefaultRoleAndInitialUpgradeCursor({
     workspaceId,
     defaultRoleId,
