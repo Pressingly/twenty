@@ -175,9 +175,10 @@ describe('SmbWorkspaceActivationService', () => {
       workspaceId: WORKSPACE_ID,
       workspaceCustomFlatApplication: CUSTOM_APPLICATION,
     });
-    expect(workspaceRepository.update).toHaveBeenCalledWith(WORKSPACE_ID, {
-      defaultRoleId: 'new-member-role',
-    });
+    expect(workspaceRepository.update).not.toHaveBeenCalledWith(
+      WORKSPACE_ID,
+      expect.objectContaining({ defaultRoleId: expect.anything() }),
+    );
     expect(featureFlagService.enableFeatureFlags).toHaveBeenCalledWith(
       expect.arrayContaining(['IS_AI_CHAT_INBOX_ENABLED']),
       WORKSPACE_ID,
@@ -188,7 +189,10 @@ describe('SmbWorkspaceActivationService', () => {
         id: WORKSPACE_ID,
         activationStatus: WorkspaceActivationStatus.ONGOING_CREATION,
       },
-      { activationStatus: WorkspaceActivationStatus.ACTIVE },
+      {
+        activationStatus: WorkspaceActivationStatus.ACTIVE,
+        defaultRoleId: 'new-member-role',
+      },
     );
     expect(upgradeMigrationService.markAsWorkspaceInitial).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -215,7 +219,7 @@ describe('SmbWorkspaceActivationService', () => {
   });
 
   it('reuses an existing member role', async () => {
-    const { service, workspaceActivationRoleService, workspaceRepository } =
+    const { service, workspaceActivationRoleService, entityManager } =
       buildService({
         existingMemberRole: { id: 'existing-member-role' },
       });
@@ -225,15 +229,17 @@ describe('SmbWorkspaceActivationService', () => {
     expect(
       workspaceActivationRoleService.createMemberRoleOrThrow,
     ).not.toHaveBeenCalled();
-    expect(workspaceRepository.update).toHaveBeenCalledWith(WORKSPACE_ID, {
-      defaultRoleId: 'existing-member-role',
-    });
+    expect(entityManager.update).toHaveBeenCalledWith(
+      WorkspaceEntity,
+      expect.anything(),
+      expect.objectContaining({ defaultRoleId: 'existing-member-role' }),
+    );
   });
 
   it('revokes role-wide channel and inbox access after the roles exist and before activation', async () => {
     const {
       service,
-      workspaceRepository,
+      entityManager,
       workspaceActivationRoleService,
       featureFlagService,
       inboxChannelMetadataService,
@@ -262,16 +268,10 @@ describe('SmbWorkspaceActivationService', () => {
       featureFlagService.enableFeatureFlags,
       channelVisibilityRoleWideAccessRevokeService.revokeRoleWideAccess,
       inboxRoleWideAccessService.revokeOrThrow,
+      entityManager.update,
     ].map((mock) => mock.mock.invocationCallOrder[0]);
-    const defaultRoleWriteOrder =
-      workspaceRepository.update.mock.invocationCallOrder[
-        workspaceRepository.update.mock.calls.findIndex(
-          ([, values]) => 'defaultRoleId' in values,
-        )
-      ];
 
     expect(callOrder).toEqual(callOrder.toSorted((a, b) => a - b));
-    expect(defaultRoleWriteOrder).toBeGreaterThan(callOrder.at(-1) ?? 0);
   });
 
   it('ensures the channel views when resuming over existing standard objects', async () => {

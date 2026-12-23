@@ -99,11 +99,10 @@ export class SmbWorkspaceActivationService {
 
     await this.revokeRoleWideChannelAndInboxAccess(workspaceId);
 
-    await this.workspaceRepository.update(workspaceId, {
+    await this.markActiveWithDefaultRoleAndInitialUpgradeCursor({
+      workspaceId,
       defaultRoleId: memberRoleId,
     });
-
-    await this.markActiveWithInitialUpgradeCursor(workspaceId);
 
     await this.enqueueNonCriticalJobs(workspaceId);
   }
@@ -164,9 +163,15 @@ export class SmbWorkspaceActivationService {
     });
   }
 
-  private async markActiveWithInitialUpgradeCursor(
-    workspaceId: string,
-  ): Promise<void> {
+  // activateWorkspace treats a set defaultRoleId as already built and grants
+  // Admin to its caller, so it must only appear together with ACTIVE.
+  private async markActiveWithDefaultRoleAndInitialUpgradeCursor({
+    workspaceId,
+    defaultRoleId,
+  }: {
+    workspaceId: string;
+    defaultRoleId: string;
+  }): Promise<void> {
     const lastAttemptedInstanceCommand =
       await this.upgradeMigrationService.getLastAttemptedInstanceCommandOrThrow();
     const initialCursor =
@@ -181,7 +186,7 @@ export class SmbWorkspaceActivationService {
           id: workspaceId,
           activationStatus: WorkspaceActivationStatus.ONGOING_CREATION,
         },
-        { activationStatus: WorkspaceActivationStatus.ACTIVE },
+        { activationStatus: WorkspaceActivationStatus.ACTIVE, defaultRoleId },
       );
 
       if (affected !== 1) {
