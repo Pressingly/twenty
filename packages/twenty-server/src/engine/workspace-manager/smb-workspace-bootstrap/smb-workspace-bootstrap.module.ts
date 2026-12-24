@@ -8,8 +8,11 @@ import { FeatureFlagModule } from 'src/engine/core-modules/feature-flag/feature-
 import { SdkClientModule } from 'src/engine/core-modules/sdk-client/sdk-client.module';
 import { UpgradeStatusModule } from 'src/engine/core-modules/upgrade/upgrade-status.module';
 import { WorkspaceEntity } from 'src/engine/core-modules/workspace/workspace.entity';
+import { InboxChannelModule } from 'src/engine/metadata-modules/inbox-channel/inbox-channel.module';
 import { RoleEntity } from 'src/engine/metadata-modules/role/role.entity';
 import { RoleModule } from 'src/engine/metadata-modules/role/role.module';
+import { ChannelVisibilityModule } from 'src/engine/permissions/channel-visibility/channel-visibility.module';
+import { InboxThreadAccessModule } from 'src/engine/permissions/inbox-thread-access/inbox-thread-access.module';
 import { provideWorkspaceScopedRepository } from 'src/engine/twenty-orm/workspace-scoped-repository/provide-workspace-scoped-repository';
 import { WorkspaceCacheStorageModule } from 'src/engine/workspace-cache-storage/workspace-cache-storage.module';
 import { WorkspaceCacheModule } from 'src/engine/workspace-cache/workspace-cache.module';
@@ -22,8 +25,11 @@ import { TwentyStandardApplicationModule } from 'src/engine/workspace-manager/tw
   imports: [
     TypeOrmModule.forFeature([WorkspaceEntity, RoleEntity]),
     ApplicationModule,
+    ChannelVisibilityModule,
     CoreEntityCacheModule,
     FeatureFlagModule,
+    InboxChannelModule,
+    InboxThreadAccessModule,
     PreInstalledAppsModule,
     RoleModule,
     SdkClientModule,
