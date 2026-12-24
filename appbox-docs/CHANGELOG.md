@@ -5,6 +5,8 @@ Sections: Added, Changed, Fixed, Behaviour changes (anything an MCP client, gate
 
 ## Unreleased
 
+## v26.12.1 (2026-12-24)
+
 ### Behaviour changes
 
 - Upstream sync to twenty/v2.74.0 (FOSS-1009). Meta mode on plain `/mcp` stays the default, but its tool list changes from `execute_tool, get_tool_catalog, learn_tools, list_object_metadata_names, list_skills, load_skills, search_help_center` to `execute_tool, get_tool_catalog, get_workspace_schema, learn_tools, list_skills, load_skills, search_help_center, search_records`. Calling `list_object_metadata_names` directly returns `Unknown tool`; through `execute_tool` or `learn_tools` it still resolves to `get_workspace_schema`.
@@ -17,6 +19,10 @@ Sections: Added, Changed, Fixed, Behaviour changes (anything an MCP client, gate
 
 - SMB activation runs the same channel and inbox access setup as upstream workspace creation.
 - SSO provisioning waits for SMB activation to finish, and the default role is written together with ACTIVE.
+
+## v26.11.4 (2026-12-02)
+
+### Behaviour changes
 
 - `/mcp` without a `mode` parameter serves `mode=meta` again (FOSS-871). Upstream twentyhq/twenty#30308 (in twenty/v2.65.1, on Moneta prod since v26.11.3) made `generic` the default. Generic lists the record tools (`find_records`, `upsert_records`, ...) plus the metadata and action tools, about 106 in all, and no longer lists `get_tool_catalog`, `learn_tools` or `execute_tool`. That broke clients written for `learn_tools` + `execute_tool`, including the Askii Twenty SOP.
 - Reverse impact: clients that adopted the generic record tools on v26.11.3 now get `Unknown tool: find_records` on plain `/mcp`. They must reconnect (claude.ai connectors pick up the meta tools on reconnect or in a new conversation) or switch their URL to `/mcp?mode=generic`.
